@@ -7,13 +7,15 @@ const files = [];
 (function walk(d) { for (const f of readdirSync(d)) { const p = join(d, f); statSync(p).isDirectory() ? walk(p) : files.push(p); } })(OUT);
 const list = files.map(f => relative(OUT, f).split('\\').join('/')).filter(f => f !== 'sw.js' && !f.endsWith('.map'));   // .txt = page data used when moving between pages
 const hash = createHash('sha1'); list.forEach(f => hash.update(f + readFileSync(join(OUT, f)).length)); const VERSION = 'dalcco-' + hash.digest('hex').slice(0, 10);
-const urls = list.map(f => './' + f.replace(/(^|\/)index\.html$/, '$1'));
+const urls = list.map(f => './' + f.replace(/(^|\/)index\.html$/, '$1').split('/').map(encodeURIComponent).join('/')   /* the browser asks for %5Bsector%5D */);
 writeFileSync(join(OUT, 'sw.js'), `/* Offline cache for DAL CCO (generated at build) */
 const VERSION = '${VERSION}';
 const FILES = ${JSON.stringify(urls)};
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
-self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== VERSION).map(x => caches.delete(x)))).then(() => self.clients.claim())); });
-const fromCache = req => caches.match(req, { ignoreSearch: true, ignoreVary: true }).then(r => r || (req.mode === 'navigate' ? caches.match(new URL('./', self.registration.scope).href) : undefined));
+self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('dalcco-') && x !== VERSION).map(x => caches.delete(x)))).then(() => self.clients.claim())); });
+// another app of the same address may have removed our copy: put back what is missing
+self.addEventListener('message', e => { if (e.data === 'repair') e.waitUntil(caches.open(VERSION).then(async c => { const have = new Set((await c.keys()).map(r => r.url)); const miss = FILES.filter(f => !have.has(new URL(f, self.registration.scope).href)); if (miss.length) await c.addAll(miss); }).catch(() => {})); });
+const fromCache = req => caches.open(VERSION).then(c => c.match(req, { ignoreSearch: true, ignoreVary: true })).then(r => r || (req.mode === 'navigate' ? caches.open(VERSION).then(c => c.match(new URL('./', self.registration.scope).href)) : undefined));
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;

@@ -4,12 +4,16 @@ import { DEFAULTS } from '@/lib/config.js';
 import { derive, emptyDb, zt } from '@/lib/engine.js';
 import { isoOf } from '@/lib/docs.js';
 import { idbGet, idbSet } from '@/lib/idb.js';
+import { loadProg, onChange } from '@/lib/prog.js';
+import { startOffline } from '@/lib/offline.js';
 const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
 export function AppProvider({ children }) {
-  const [db, setDb] = useState(null);
+  const [raw, setDb] = useState(null);
+  const [prog, setProg] = useState(null);          // the programmes, owned by each sector
+  const db = useMemo(() => raw && prog ? { ...raw, prog } : null, [raw, prog]);
   const [now, setNow] = useState(() => Date.now());
   const [ref, setRef] = useState(null);            // a moment chosen on the timeline; null = live
   const [picked, setPicked] = useState(null);
@@ -32,18 +36,14 @@ export function AppProvider({ children }) {
     on(); addEventListener('online', on); addEventListener('offline', on);
     const esc = e => { if (e.key === 'Escape') setDrawer(null); }; addEventListener('keydown', esc);
     try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {}); } catch (e) {}
-    if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
-      const had = !!navigator.serviceWorker.controller; let done = false;
-      navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !done) { done = true; location.reload(); } });
-      navigator.serviceWorker.register(`${BASE}/sw.js`).then(r => { r.update().catch(() => {}); if (!had) navigator.serviceWorker.ready.then(() => toast('Ready to use offline')); }).catch(() => {});
-    }
-    return () => { clearInterval(t); removeEventListener('online', on); removeEventListener('offline', on); removeEventListener('keydown', esc); };
+    startOffline(toast); loadProg().then(setProg); const off = onChange(() => loadProg().then(setProg));
+    return () => { off(); clearInterval(t); removeEventListener('online', on); removeEventListener('offline', on); removeEventListener('keydown', esc); };
   }, [toast]);
 
   const S = useMemo(() => { const s = (db && db.settings) || {}; return { ...DEFAULTS, ...s, fleet: { ...DEFAULTS.fleet, ...(s.fleet || {}) }, cabinMin: { ...DEFAULTS.cabinMin, ...(s.cabinMin || {}) } }; }, [db]);
   const D = useMemo(() => db ? derive(db, S) : null, [db, S]);
   const today = isoOf(now);
-  const date = useMemo(() => { if (!D) return today; if (picked && D.dates.includes(picked)) return picked; if (D.dates.includes(today)) return today; const past = D.sheetDates.filter(d => d <= today); return past[past.length - 1] || D.dates[0] || today; }, [D, picked, today]);
+  const date = useMemo(() => { if (!D) return today; if (picked && D.dates.includes(picked)) return picked; if (D.dates.includes(today)) return today; const past = D.sheetDates.filter(d => d <= today); if (!past.length) { const p = D.dates.filter(d => d >= today)[0]; if (p) return p; } return past[past.length - 1] || D.dates[0] || today; }, [D, picked, today]);
   const setDate = useCallback(d => { setPicked(d); setRef(null); }, []);
   const lt = S.clock === 'LT';
   const F = useMemo(() => ({ t: ms => ms == null ? '--:--' : zt(ms + (lt ? S.tzOffsetH * 36e5 : 0)), unit: lt ? 'LT' : 'Z',

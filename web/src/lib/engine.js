@@ -8,7 +8,7 @@ export const MIN = 6e4, HOUR = 36e5, DAY = 864e5;
 const two = n => String(n).padStart(2, '0');
 export const zt = ms => { const d = new Date(ms); return `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`; };
 export const dur = m => { const a = Math.max(0, Math.round(m)); return a >= 60 ? `${Math.floor(a / 60)}h${two(a % 60)}` : `${a} min`; };
-export const emptyDb = () => ({ v: 1, sheets: {}, tqa: {}, people: {}, months: {}, changes: [], ops: {}, planned: {}, ah: [], settings: {}, log: [] });
+export const emptyDb = () => ({ v: 1, sheets: {}, tqa: {}, people: {}, changes: [], ops: {}, planned: {}, ah: [], settings: {}, log: [] });
 export const sectorOfReg = (S, reg) => reg ? S.fleet[reg] || (/^7T-VU/.test(reg) ? 'ATR72' : null) : null;
 export const legKey = l => `${isoOf(l.std)}|${l.flt}|${l.dep}-${l.arr}|${zt(l.std)}`;
 
@@ -33,8 +33,20 @@ export function findPerson(people, name, { cabin, sector, ids } = {}) {
 }
 
 /* Everything the screens need, computed once per change. */
+/* limits of one sector: its own Settings when it has some, else the general ones */
+const LIM = ['reportMin', 'postMin', 'restBaseH', 'restAwayH', 'fdpBaseH', 'fdpPerSectorMin', 'fdpFreeSectors', 'fdpMinH', 'maxConsecDutyDays'];
+export const limits = (S, db, sector) => { const x = db.prog && db.prog[sector] && db.prog[sector].settings; return x ? { ...S, ...Object.fromEntries(LIM.filter(k => Number.isFinite(x[k])).map(k => [k, x[k]])) } : S; };
+
+/* does the feuille of that day include this sector? */
+export const sheetCovers = (db, date, sec) => { const x = db.sheets[date]; return !!x && (sec === 'CABIN' || !x.sectors || x.sectors.includes(sec)); };
 export function derive(db, S) {
   const people = Object.fromEntries(Object.entries(db.people).map(([k, v]) => [k, { ...v }]));
+  const prog = db.prog || {};
+  // the programme of a sector says who belongs to it
+  for (const sec of Object.keys(prog)) { const M = Object.values(prog[sec].months).sort((a, b) => b.period.from.localeCompare(a.period.from)), seen = new Set();
+    for (const R of M) for (const c of R.crews) { if (seen.has(c.id)) continue; seen.add(c.id); const o = people[c.id], cab = sec === 'CABIN'; if (cab === isPilot(c.rank)) continue;
+      const p = people[c.id] = { base: S.base, phones: [], ...o, id: c.id, name: o ? o.name : c.name, rank: o ? o.rank : ['CC', 'ST', 'SP'].includes(c.rank) ? 'CA' : c.rank, sector: cab ? null : sec, src: 'programme' };
+      if (!cab && o && o.src === 'programme' && o.sector !== sec) p.conflict = o.sector; else if (!cab && o && o.src === 'flight' && o.sector && o.sector !== sec) p.conflict = o.sector; else if (p.conflict === sec) delete p.conflict; } }
   const legs = new Map(), duties = [];       // duties: one crew member, one duty
   const addLeg = l => { const k = legKey(l); if (!legs.has(k)) legs.set(k, { key: k, date: l.date || isoOf(l.std), flt: l.flt, dep: l.dep, arr: l.arr, std: l.std, sta: l.sta, reg: l.reg || null, sector: l.sector || sectorOfReg(S, l.reg), crew: [], route: l.route || [l.dep, l.arr], prelim: !!l.prelim, planned: !!l.planned }); return legs.get(k); };
   const sheetDates = Object.keys(db.sheets).sort();
@@ -68,15 +80,23 @@ export function derive(db, S) {
       } else duties.push({ id: d.id, rank: d.rank, mark: '', date: nd, kind: n.code, rep: n.rep || null, rel: n.rel || null, legs: [], from: S.base, to: S.base, src: 'next' });
     }
   }
-  // monthly schedules (one per sector): fill the days no daily document covers
-  const have = new Set(duties.map(d => d.id + '|' + d.date));
-  for (const R of Object.values(db.months)) for (const c of R.crews) {
-    c.codes.forEach((code, i) => {
+  // the programme of each sector fills the days and the people that no daily document covers
+  const have = new Set(duties.map(d => d.id + '|' + d.date)), LS = {};
+  for (const sec of Object.keys(prog)) { const X = LS[sec] = limits(S, db, sec);
+    for (const R of Object.values(prog[sec].months)) for (const c of R.crews) c.codes.forEach((code, i) => {
       const date = addDays(R.period.from, i); if (have.has(c.id + '|' + date) || !code || code === '/' || code === '>') return;
-      const acts = c.acts.filter(a => a.day === i);
-      if (!acts.length) { duties.push({ id: c.id, rank: c.rank, mark: '', date, kind: code.split(' ')[0], rep: null, rel: null, legs: [], from: S.base, to: S.base, src: 'month' }); return; }
-      for (const a of acts) { const f = a.kind === 'FLT', s = Date.parse(a.start), e = a.end ? Date.parse(a.end) : s + 3 * HOUR, pad = f && !R.timesAreDuty;
-        duties.push({ id: c.id, rank: c.rank, mark: a.mark || '', date, kind: a.kind, code: a.flt, rep: s - (pad ? S.reportMin * MIN : 0), rel: e + (pad ? S.postMin * MIN : 0), legs: [], from: f ? a.route[0] : S.base, to: f ? a.route[a.route.length - 1] : S.base, src: 'month', dhAll: a.dh }); }
+      const acts = c.acts.filter(a => a.day === i); if (sheetCovers(db, date, sec) && (acts.length || S.groundCodes.includes(code.split(' ')[0]))) return;   // the feuille lists everybody on duty that day
+      const base = { id: c.id, rank: people[c.id] ? people[c.id].rank : c.rank, mark: '', date, from: S.base, to: S.base, src: 'month' };
+      if (!acts.length) { duties.push({ ...base, kind: code.split(' ')[0], rep: null, rel: null, legs: [] }); return; }
+      for (const a of acts) {
+        const f = a.kind === 'FLT', s = Date.parse(a.start), e = a.end ? Date.parse(a.end) : s + 3 * HOUR;
+        if (!f) { duties.push({ ...base, kind: a.kind, rep: s, rel: e, legs: [] }); continue; }
+        const std = s + (R.timesAreDuty ? X.reportMin * MIN : 0), sta = e - (R.timesAreDuty ? X.postMin * MIN : 0), rt0 = a.route.filter((x, k) => x !== a.route[k - 1]), rt = rt0.length > 1 ? rt0 : [S.base, S.base];
+        const n = a.flt.replace(/^\D+/, ''), same = [...legs.values()].find(l => l.prelim && l.date === date && l.flt.replace(/^\D+/, '') === n && l.route.join() === rt.join());
+        const L = same || addLeg({ flt: a.flt, dep: rt[0], arr: rt[rt.length - 1], route: rt, std, sta: Math.max(sta, std + 20 * MIN), date, prelim: true, sector: sec === 'CABIN' ? null : sec });
+        if (sec !== 'CABIN') { L.sector = sec; if (!L.prog) { L.prog = true; L.std = std; L.sta = Math.max(sta, std + 20 * MIN); } }
+        duties.push({ ...base, mark: a.mark || '', kind: 'FLT', code: a.flt, rep: std - X.reportMin * MIN, rel: sta + X.postMin * MIN, legs: [{ key: L.key, dh: !!a.dh }], from: rt[0], to: rt[rt.length - 1] });
+      }
     });
   }
   // flights created in Planning
@@ -218,6 +238,7 @@ export function absences(db, D, date) {
 }
 
 export function candidates(D, S, db, rot, rank, { exclude = new Set(), now = 0 } = {}) {
+  S = limits(S, db, rot.sector);
   const pilot = isPilot(rank), cabinSet = ['PU', 'SA', 'CA', 'CC'];
   const absent = new Map(absences(db, D, rot.date).filter(a => a.person).map(a => [a.person.id, a]));
   const list = [], confirm = [], out = [];
@@ -294,14 +315,14 @@ export function awayList(D, S, db, date) {
 }
 
 /* ---- things the CCO must look at ---- */
-export function alertsOf(D, S, db, date) {
+export function alertsOf(D, S, db, date, extra = []) {
   const out = [], L = D.all.filter(l => l.date === date && !l.cancelled);
   const seen = new Set();
-  const part = L.filter(l => l.prelim && crewCheck(l, D.people, S).some(c => c.miss));
+  const part = L.filter(l => l.prelim && !l.prog && crewCheck(l, D.people, S).some(c => c.miss));
   if (part.length) out.push({ lvl: 'warn', t: `Programme known only from the day before: ${part.length} flight${part.length > 1 ? 's' : ''} with crew still unknown`, d: 'Load the duty sheet of this day to see the full crews and the time of each leg', href: '/update/' });
   for (const l of L) {
     if (l.blocked) out.push({ lvl: 'error', t: `${l.flt} ${l.dep}-${l.arr} is blocked`, d: l.op.note || 'Find a crew or release the flight', leg: l.key });
-    for (const c of crewCheck(l, D.people, S)) { if (l.prelim && c.miss) continue; const k = l.crew.filter(x => !x.dh).map(x => x.id).sort().join() + c.t; if (seen.has(k)) continue; seen.add(k); out.push({ lvl: c.lvl, t: `${l.flt} ${l.route.join('-')}: ${c.t}`, d: l.prelim ? 'From the next-day column of the duty sheet: confirm with the full sheet' : `STD ${zt(l.std)}Z ${l.reg || ''}`, leg: l.key }); }
+    for (const c of crewCheck(l, D.people, S)) { if (l.prelim && c.miss && !(l.prog && c.miss !== 'CA')) continue; const k = l.crew.filter(x => !x.dh).map(x => x.id).sort().join() + c.t; if (seen.has(k)) continue; seen.add(k); out.push({ lvl: c.lvl, t: `${l.flt} ${l.route.join('-')}: ${c.t}`, d: l.prog ? `In the ${secName(l.sector)} programme` : l.prelim ? 'From the next-day column of the duty sheet: confirm with the full sheet' : `STD ${zt(l.std)}Z ${l.reg || ''}`, leg: l.key }); }
     if (l.reg && !l.sector) { const k = 'reg' + l.reg; if (!seen.has(k)) { seen.add(k); out.push({ lvl: 'warn', t: `Aircraft ${l.reg} has no sector`, d: 'Add it to the fleet in Settings', href: '/settings/' }); } }
   }
   // delay effects on crew
@@ -316,6 +337,7 @@ export function alertsOf(D, S, db, date) {
     const st = tqaStatus(a, D);
     if (st.lvl !== 'ok') out.push({ lvl: st.lvl, t: `${a.name} absent (${a.code}) on ${a.flt}`, d: st.t, href: '/treatment/' });
   }
+  for (const x of extra) out.push(x);
   const un = Object.values(D.people).filter(p => isPilot(p.rank) && !p.sector).length;
   if (un) out.push({ lvl: 'warn', t: `${un} pilot${un > 1 ? 's' : ''} without a confirmed sector`, d: 'They are never proposed until you confirm the sector', href: '/pilots/?f=none' });
   for (const p of Object.values(D.people)) if (p.conflict) out.push({ lvl: 'error', t: `${p.name}: registered ${secName(p.sector)}, seen flying ${secName(p.conflict)}`, d: 'Check the sector', href: '/pilots/' });
@@ -353,10 +375,14 @@ export function learn(db, S, sheet) {
   return { added, sect };
 }
 export function importSheet(db, S, sheet) {
-  const old = db.sheets[sheet.date]; db.sheets[sheet.date] = sheet;
+  const old = db.sheets[sheet.date];
+  // two sheets of the same day for different fleets complete each other; the same fleets replace the earlier version
+  const both = old && old.sectors && sheet.sectors && !old.sectors.some(s => sheet.sectors.includes(s));
+  if (both) { const ids = new Set(sheet.blocks.flatMap(b => b.crew.map(c => c.id))); db.sheets[sheet.date] = { ...sheet, sectors: [...old.sectors, ...sheet.sectors], blocks: [...old.blocks.map(b => ({ ...b, crew: b.kind === 'FLT' ? b.crew : b.crew.filter(c => !ids.has(c.id)) })), ...sheet.blocks], unread: [...old.unread, ...sheet.unread], stats: { ...sheet.stats, people: new Set([...ids, ...old.blocks.flatMap(b => b.crew.map(c => c.id))]).size } }; }
+  else db.sheets[sheet.date] = sheet;
   // keep 45 days
   Object.keys(db.sheets).sort().slice(0, -45).forEach(k => delete db.sheets[k]);
-  return { ...learn(db, S, sheet), replaced: !!old };
+  return { ...learn(db, S, sheet), replaced: !!old && !both, added2: both };
 }
 export function importTqa(db, t) { db.tqa[`${t.date}|${t.group}`] = t; }
 export function importPeople(db, list, sector, cabin) {

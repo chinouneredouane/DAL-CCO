@@ -35,7 +35,7 @@ export async function readFile(file) {
   if (/\.pdf$/.test(n) || file.type === 'application/pdf') {
     const pages = await pdfPages(file), text = pages.map(p => linesOf(p).join('\n')).join('\n');
     if (!text.trim()) throw new Error('This PDF is a picture: it holds no text. Ask for the PDF exported by AIMS, or paste the text.');
-    if (/Crew\s+Schedule/i.test(text) || kindOf(text) === 'month') { const { AIMSParser } = await import('./aims-month.js'); return { kind: 'month', roster: AIMSParser.parse(pages, { source: file.name }) }; }
+    if (/Crew\s+Schedule/i.test(text) || kindOf(text) === 'month') { const { AIMSParser } = await import('@/sector/lib/parser.js'); return { kind: 'month', roster: AIMSParser.parse(pages, { source: file.name }) }; }
     return readText(text);
   }
   return readText(await file.text());

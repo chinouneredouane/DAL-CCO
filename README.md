@@ -6,6 +6,12 @@ One dashboard for every sector: Boeing 737-800, Dash 8 Q400, Dash 8 Q200 and ATR
 
 Next.js 14, static export: no server, works offline after the first visit, installable on phone and computer.
 
+## How it is organised
+
+- **Each sector is managed on its own**, with the same pages and rules as the Q400 app: dashboard, cross-check, roster, pilot rosters, block hours, rotations, alerts, training, audit, swaps, planning, update, settings. Addresses: `/s/b738/`, `/s/q400/`, `/s/q200/`, `/s/atr72/`.
+- **Each sector is updated only from its own AIMS programme.** Storage, settings, swaps and audits are separate. The Q400 sector can also take the programme already loaded in the Q400 app on the same device (read only).
+- **The overview** shows all flights of all sectors. It reads the four programmes, the feuille de mouvement and the TQA, and marks every difference that nothing explains.
+
 ## Rules built in
 
 1. **Sectors are never mixed.** A pilot is only proposed in his own sector. A pilot whose sector is not confirmed is never proposed. A monthly PDF of another sector is refused.
@@ -20,10 +26,11 @@ Next.js 14, static export: no server, works offline after the first visit, insta
 | Flights | All flights of a day, with search and PDF. Open one to delay, block, cancel or replace crew |
 | Pilots | By sector, with this day, next day and phone. Confirm the sector of standby pilots |
 | Cabin crew | Separate list, crossed with every flight and the minimum cabin crew |
+| Cross-check | Programme, feuille de mouvement and TQA compared, sector by sector |
 | Positioning | Who ends away from Algiers, how to bring them home, Air Algérie timetable |
 | Planning | Paste or drop a new programme: crews from the right sector, proposal as text or PDF |
 | Daily treatment | Absences (TQA) checked against the duty sheet, changes made in the app, PDF |
-| Update | Daily documents together, then pilots one sector at a time, then cabin crew |
+| Update | Daily documents together, then a link to the update of each sector, then the cabin crew programme |
 | Settings | Fleet registrations, minimum cabin crew, limits, backup |
 
 ## Documents read
@@ -48,4 +55,4 @@ npm run publish    # build, then copy the site to the repository root
 ```
 
 GitHub Pages: Settings > Pages > Deploy from a branch > main / (root).
-Source is in `web/`; the files at the root are generated.
+Source is in `web/` (`src/app/(cco)` overview, `src/sector` sector pages, `src/lib` shared rules); the files at the root are generated.

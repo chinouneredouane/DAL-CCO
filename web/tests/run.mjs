@@ -58,3 +58,18 @@ const RT = chain(P.legs, S); assert.equal(RT.length, 3); assert.ok(RT.find(r => 
 assert.equal(parseAH('AH 6222 ALG HME 06:30 08:10 135', S).list[0].days, '135');
 assert.equal(parseCrewList('90020 OSCAR, OMAR CP 0661 00 00 20').out[0].phones[0], '0661000020');
 console.log('all checks passed');
+// ---- sectors: programme, feuille and TQA together
+const { crossCheck } = await import('../src/lib/xcheck.js');
+const act = (day, flt, route, a, b) => ({ kind: 'FLT', flt, day, start: `2027-01-0${day + 1}T${a}:00Z`, end: `2027-01-0${day + 1}T${b}:00Z`, route, dh: false, block: 100, spanDays: [day] });
+const prog = (type, crews) => ({ settings: {}, months: { '2027-01': { source: 't', period: { from: '2027-01-01', to: '2027-01-31', days: 31 }, crews: crews.map(([id, name, rank, codes, acts]) => ({ id, name, rank, type, codes: Object.assign(Array(31).fill('RLH'), codes), acts })) } } });
+const d3 = E.emptyDb(), sh2 = parseSheet(sheet + '\nAircraft type : B738 DH8B DH8D\n'); assert.deepEqual(sh2.sectors, ['B738', 'Q200', 'Q400']);
+E.importSheet(d3, S, sh2);
+d3.prog = { Q400: prog('DH8D', [['90001', 'ALPHA, ANIS', 'CP', { 4: '2374' }, [act(4, '2374', ['ALG', 'ELU', 'ALG'], '06:20', '09:20')]], ['90002', 'BRAVO, Badis', 'FO', {}, []], ['90030', 'PAPA, PAUL', 'FO', { 4: '2374' }, [act(4, '2374', ['ALG', 'ELU', 'ALG'], '06:20', '09:20')]]]),
+  ATR72: prog('AT76', [['90040', 'ROMEO, RACHID', 'CP', { 4: '1500' }, [act(4, '1500', ['ALG', 'TLM', 'ALG'], '06:00', '09:00')]]]) };
+E.importTqa(d3, parseTQA(rowsOfText('DH8D\tPAPA\tOPL\tCM\tPRG\tCM 03 JOURS\tBRAVO\tSBY\tSF2374\tALG-ELU'), 'TRAITEMENT QUOTIDIEN DES ABSENCES –PNT- JOURNEE DU MARDI 5 JANVIER 2027'));
+let D3 = E.derive(d3, S), x = crossCheck(D3, S, d3, '2027-01-05', 'Q400');
+assert.equal(x.ok, 1); assert.equal(x.rows.length, 2); assert.equal(x.open, 0, 'both differences are explained by the TQA');
+x = crossCheck(D3, S, d3, '2027-01-05', 'ATR72'); assert.deepEqual(x.notCovered, ['B738', 'Q200', 'Q400']);
+assert.ok(D3.all.some(l => l.flt === '1500' && l.sector === 'ATR72' && l.date === '2027-01-05'), 'a fleet missing from the feuille is shown from its programme');
+assert.equal(D3.people['90040'].sector, 'ATR72'); assert.ok(!D3.all.some(l => l.date === '2027-01-05' && l.sector === 'Q400' && l.prelim), 'no double flight when the feuille covers the sector');
+console.log('sector checks passed');

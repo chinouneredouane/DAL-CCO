@@ -87,6 +87,8 @@ export function parseSheet(text) {
   const date = `${dm[3]}-${dm[2]}-${dm[1]}`, t0 = day0(date);
   const g = text.match(/Generated on\s+(\w{3})\w*\s+(\d{1,2}),?\s+(\d{4})\s+(\d{1,2}:\d{2})/i);
   const issued = g ? `${g[3]}-${two(MONTHS[g[1].toUpperCase()] || 1)}-${two(+g[2])} ${g[4]}` : null;
+  // "Aircraft type : B738 DH8B DH8D": the fleets this sheet covers (none printed = all)
+  const ty = (text.match(/Aircraft\s+type\s*:\s*([^\n]+)/i) || [])[1], sectors = ty && !/\ball\b/i.test(ty) ? [...new Set(ty.split(/[\s,]+/).map(sectorOfType).filter(Boolean))] : null;
   const blocks = [], unread = [];
   let cur = null;
   const at = (ref, hhmm) => { let t = t0 + mins(hhmm) * MIN; while (t < ref) t += DAY; return t; };
@@ -130,7 +132,7 @@ export function parseSheet(text) {
   }
   const people = new Set(blocks.flatMap(b => b.crew.map(c => c.id)));
   if (!blocks.length) throw new Error('No flight or crew line could be read in this duty sheet.');
-  return { kind: 'sheet', date, issued, blocks, unread, stats: { people: people.size, flights: blocks.filter(b => b.kind === 'FLT').length } };
+  return { kind: 'sheet', date, issued, sectors: sectors && sectors.length ? sectors : null, blocks, unread, stats: { people: people.size, flights: blocks.filter(b => b.kind === 'FLT').length } };
 }
 
 /* ------------------------------------------------------------------ TQA (absences) */
