@@ -1,0 +1,22 @@
+{
+  "name": "dal-cco",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DAL CCO: crew control dashboard for all Domestic Airlines sectors (Next.js, static export, offline)",
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build && node scripts/postbuild.mjs",
+    "publish": "npm run build && node scripts/publish.mjs",
+    "test": "node tests/run.mjs"
+  },
+  "dependencies": {
+    "fflate": "0.8.2",
+    "jspdf": "2.5.1",
+    "jspdf-autotable": "3.8.2",
+    "next": "14.2.35",
+    "pdfjs-dist": "3.11.174",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}

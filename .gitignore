@@ -1,0 +1,7 @@
+# operational documents hold names and phone numbers: never publish them
+*.pdf
+*.docx
+*.xlsx
+.DS_Store
+node_modules/
+*_backup_*.json
