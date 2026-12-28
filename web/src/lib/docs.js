@@ -160,7 +160,7 @@ export function parseTQA(rows, title) {
     if (!x.name || !/[A-Z]{3}/i.test(x.name)) continue;
     const days = (x.why.match(/(\d{1,3})\s*JOURS?/i) || [])[1];
     const cabin = pnc || /PNC/i.test(x.sec);
-    items.push({ ...x, cabin, sector: cabin ? null : sectorOfType(x.sec.replace(/[\s-]/g, '')), fltNo: x.flt.replace(/^SF\s?/i, '').replace(/^AH\s?/i, 'AH '), rank: /CDB|CP/i.test(x.rank) ? 'CP' : /OPL|FO/i.test(x.rank) ? 'FO' : cabin ? 'CA' : '', days: days ? +days : 1 });
+    items.push({ ...x, cabin, sector: cabin ? null : sectorOfType(x.sec.replace(/[\s-]/g, '')), fltNo: x.flt.replace(/^SF\s?/i, '').replace(/^AH\s?/i, 'AH '), rank: cabin ? (/^(PU|CC)$/i.test(x.rank) ? 'PU' : 'CA') : /CDB|CP/i.test(x.rank) ? 'CP' : /OPL|FO/i.test(x.rank) ? 'FO' : '', days: days ? +days : 1 });
   }
   if (!date) throw new Error('No date found in this absence sheet ("JOURNEE DU DIMANCHE 27 DECEMBRE 2026").');
   return { kind: 'tqa', date, group: pnt ? 'PNT' : pnc ? 'PNC' : items.some(i => i.cabin) ? 'PNC' : 'PNT', items, notes, unread };
@@ -173,11 +173,13 @@ export function parseCrewList(text) {
   text.split(/\r?\n/).forEach((l, i) => {
     if (!l.trim()) return;
     const id = (l.match(/\b(\d{4,6})\b(?!\d)/) || [])[1];
-    const rk = (l.match(/\b(CP|CDB|CPT|FO|OPL|F\/O|PU|CC|SA|CA|PNC|STG)\b/i) || [])[1];
+    // the position is the last one written in capitals: "CA" or "FO" inside a name does not count
+    const all = [...l.matchAll(/(?<![\w/])(CP|CDB|CPT|FO|OPL|F\/O|PU|CC|SA|CA|PNC|STG)(?![\w/])/g)].map(m => m[1]), rk = all[all.length - 1];
     if (!id) { if (!/nom|name|matricule|id/i.test(l)) unread.push({ line: i + 1, text: l.trim() }); return; }
     const after = l.slice(l.indexOf(id) + id.length);
     const ph = phones((after.match(/0[1-7][\d\s.-]{7,}/) || [''])[0]);
     const name = l.replace(id, ' ').replace(/0[1-7][\d\s.-]{7,}/g, ' ').replace(/\b(CP|CDB|CPT|FO|OPL|F\/O|PU|CC|SA|CA|PNC|STG|ALG|B738|DH8\w|Q[24]00|ATR\w*|AT7\w)\b/gi, ' ').replace(/[;|\t]/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,.-]+|[\s.-]+$/g, '');
+    const isP = k => /^(CP|CDB|CPT|FO|OPL|F\/O)$/.test(k); if (all.some(isP) && !all.every(isP)) { unread.push({ line: i + 1, text: l.trim(), why: 'pilot and cabin positions on the same line' }); return; }
     if (!/[A-Za-z]{2}/.test(name)) { unread.push({ line: i + 1, text: l.trim() }); return; }
     const R = (rk || '').toUpperCase();
     out.push({ id, name, rank: /CP|CDB|CPT/.test(R) ? 'CP' : /FO|OPL|F\/O/.test(R) ? 'FO' : R === 'PNC' ? 'CA' : R || null, phones: ph });

@@ -1,4 +1,5 @@
 'use client';
+import { cabinIds } from '@/sector/lib/source.js';
 import { SEC, SECN } from '@/sector/current.js';
 import { useState } from 'react';
 import { useRouter } from '@/sector/nav.js';
@@ -56,7 +57,7 @@ export default function Settings() {
       <button className="btn" onClick={() => { Store.saveSettings({ memo: S.memo }); refresh(); router.refresh(); setV(x => ({ ...x, ...FTL.DEFAULTS, offCodes: FTL.DEFAULTS.offCodes.join(', '), neutralCodes: FTL.DEFAULTS.neutralCodes.join(', '), simCodes: FTL.DEFAULTS.simCodes.join(', '), trainingCodes: FTL.DEFAULTS.trainingCodes.join(', '), medicalCodes: FTL.DEFAULTS.medicalCodes.join(', '), otherIgnore: FTL.DEFAULTS.otherIgnore.join(', ') })); toast('Defaults restored'); }}>Restore defaults</button>
       <span style={{ flex: 1 }} />
       <button className="btn" onClick={() => download(`DAL-${SEC}-backup.json`, 'application/json', JSON.stringify(Store.exportAll()))}>Export backup (JSON)</button>
-      <label className="btn">Import backup<input type="file" accept="application/json" hidden onChange={async e => { try { Store.importAll(JSON.parse(await e.target.files[0].text())); refresh(); toast('Backup imported'); } catch { toast(`This is not a ${SECN()} backup`); } }} /></label>
+      <label className="btn">Import backup<input type="file" accept="application/json" hidden onChange={async e => { try { const t = await e.target.files[0].text(); Store.importAll(JSON.parse(t), await cabinIds()); refresh(); toast('Backup imported'); } catch (x) { toast(/Refused|cabin/.test(x.message) ? x.message : `This is not a ${SECN()} backup`); } }} /></label>
       <button className="btn bad" onClick={async () => { if (await ask('Delete the stored roster, history, swaps and settings? Only this sector is erased.', 'Delete all')) { Store.reset(); refresh(); router.push('/'); } }}>Reset all data</button>
     </div>
   </>);

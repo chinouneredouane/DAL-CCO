@@ -1,6 +1,7 @@
 /* Local persistence, one roster per calendar month.
    Replace with an API client for multi-user use. */
 import FTL from './rules.js';
+import { onlySector } from './source.js';
 import { monthKey, prevKey } from './months.js';
 import { idbSet, idbGet, idbDel } from '@/lib/idb.js';
 
@@ -89,9 +90,10 @@ export const Store = {
   async deleteAudit(id) { await idbDel('audit:' + id); set(K.audits, Store.audits().filter(x => x.id !== id)); },
   deleteMonth(key) { const m = months(); delete m[key]; set(K.months, m); if (get(K.active, null) === key) set(K.active, Object.keys(m).sort().pop() || null); },
   exportAll: () => ({ sector: SEC, months: months(), active: get(K.active, null), settings: get(K.settings, {}), history: Store.history(), swaps: Store.swaps(), exported: new Date().toISOString() }),
-  importAll(o) {
+  importAll(o, cabin) {
     if (o.sector && o.sector !== SEC) throw new Error('backup of another sector');
-    if (o.months) set(K.months, o.months); else if (o.roster) set(K.months, { [monthKey(o.roster.period.from)]: o.roster });
+    const M = o.months || (o.roster ? { [monthKey(o.roster.period.from)]: o.roster } : null);
+    if (M) set(K.months, Object.fromEntries(Object.entries(M).map(([k, r]) => [k, onlySector(r, SEC, cabin)])));   // same door as an update
     if (o.active) set(K.active, o.active);
     if (o.settings) set(K.settings, o.settings); if (o.history) set(K.history, o.history); if (o.swaps) set(K.swaps, o.swaps);
   },

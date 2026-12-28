@@ -1,5 +1,6 @@
 /* The rules of the app. Pure functions: database in, flights / duties / proposals out.
    RULE 1: a pilot only flies in his own sector. A pilot whose sector is not confirmed is never proposed.
+   RULE 0: a purser or PNC is never a pilot. If any document says cabin crew, the person is cabin crew until the CCO confirms otherwise.
    RULE 2: aircraft of every sector (and Air Algerie) may be used to carry a pilot as a passenger (deadhead). */
 import { SECTORS, AH_ROUTES, isPilot, secName } from './config.js';
 import { clean, day0, isoOf, addDays, plain } from './docs.js';
@@ -42,9 +43,13 @@ export const sheetCovers = (db, date, sec) => { const x = db.sheets[date]; retur
 export function derive(db, S) {
   const people = Object.fromEntries(Object.entries(db.people).map(([k, v]) => [k, { ...v }]));
   const prog = db.prog || {};
+  // RULE 0: whoever is in the cabin crew programme is cabin crew, whatever another document says
+  if (prog.CABIN) for (const R of Object.values(prog.CABIN.months)) for (const c of R.crews) { const o = people[c.id]; if (o && isPilot(o.rank) && !isPilot(c.rank) && !o.roleOk) Object.assign(o, { role: o.rank, rank: 'CA', sector: null }); }
   // the programme of a sector says who belongs to it
   for (const sec of Object.keys(prog)) { const M = Object.values(prog[sec].months).sort((a, b) => b.period.from.localeCompare(a.period.from)), seen = new Set();
     for (const R of M) for (const c of R.crews) { if (seen.has(c.id)) continue; seen.add(c.id); const o = people[c.id], cab = sec === 'CABIN'; if (cab === isPilot(c.rank)) continue;
+      if (!cab && o && !isPilot(o.rank)) { o.role = o.role || c.rank; continue; }   // known as cabin crew: never enters a pilot sector
+      if (cab && o && isPilot(o.rank)) continue;
       const p = people[c.id] = { base: S.base, phones: [], ...o, id: c.id, name: o ? o.name : c.name, rank: o ? o.rank : ['CC', 'ST', 'SP'].includes(c.rank) ? 'CA' : c.rank, sector: cab ? null : sec, src: 'programme' };
       if (!cab && o && o.src === 'programme' && o.sector !== sec) p.conflict = o.sector; else if (!cab && o && o.src === 'flight' && o.sector && o.sector !== sec) p.conflict = o.sector; else if (p.conflict === sec) delete p.conflict; } }
   const legs = new Map(), duties = [];       // duties: one crew member, one duty
@@ -116,7 +121,7 @@ export function derive(db, S) {
         if (!gone.length) continue;
       }
     }
-    if (ch.inId && people[ch.inId]) {
+    if (ch.inId && people[ch.inId] && isPilot(ch.rank) === isPilot(people[ch.inId].rank)) {
       const L = ch.legKeys.map(k => legs.get(k)).filter(Boolean).sort((a, b) => a.std - b.std); if (!L.length) continue;
       const prelim = L[0].prelim;
       duties.push({ id: ch.inId, rank: people[ch.inId].rank, mark: '', date: ch.date, kind: 'FLT', rep: ch.dh && ch.dh.rep ? Math.min(ch.dh.rep, L[0].std - S.reportMin * MIN) : L[0].std - S.reportMin * MIN, rel: L[L.length - 1].sta + S.postMin * MIN, legs: L.map(l => ({ key: l.key, dh: false })), from: ch.dh ? ch.dh.from : L[0].dep, to: L[L.length - 1].arr, src: 'change', change: ch.id, prelim });
@@ -125,7 +130,7 @@ export function derive(db, S) {
   }
   // learn who is on each leg, then the sector of flights known only by their crew
   const byId = {};
-  for (const d of duties) { (byId[d.id] = byId[d.id] || []).push(d); if (!d.removed) for (const l of d.legs) legs.get(l.key).crew.push({ id: d.id, rank: d.rank, dh: l.dh, mark: d.mark, duty: d }); }
+  for (const d of duties) { (byId[d.id] = byId[d.id] || []).push(d); if (!d.removed) for (const l of d.legs) legs.get(l.key).crew.push({ id: d.id, rank: isPilot(d.rank) && !isPilot(people[d.id].rank) ? people[d.id].rank : d.rank, claimed: d.rank, dh: l.dh, mark: d.mark, duty: d }); }
   for (const id in byId) byId[id].sort((a, b) => (a.rep ?? day0(a.date)) - (b.rep ?? day0(b.date)));
   const ord = { CP: 0, FO: 1, PU: 2, SA: 3, CA: 4, CC: 4, STG: 5 };
   for (const l of legs.values()) {
@@ -176,6 +181,7 @@ export function crewCheck(l, people, S) {
   if (!cp) out.push({ lvl: 'error', miss: 'CP', t: 'No Captain' });
   if (!fo && cp < 2) out.push({ lvl: 'error', miss: 'FO', t: 'No First Officer' });
   if (need && cab < need) out.push({ lvl: l.prelim ? 'warn' : 'error', miss: 'CA', t: `Cabin crew ${cab} of ${need}` });
+  for (const c of ops) if (isPilot(c.claimed) && !isPilot(c.rank)) out.push({ lvl: 'error', t: `${people[c.id].name} is cabin crew but is written as ${c.claimed === 'CP' ? 'Captain' : 'First Officer'}: not counted as a pilot` });
   if (l.sector) for (const c of ops) { const p = people[c.id]; if (isPilot(c.rank) && p && p.sector && p.sector !== l.sector) out.push({ lvl: 'error', t: `${p.name.split(',')[0]} belongs to ${secName(p.sector)}, not ${secName(l.sector)}` }); }
   return out;
 }
@@ -340,6 +346,7 @@ export function alertsOf(D, S, db, date, extra = []) {
   for (const x of extra) out.push(x);
   const un = Object.values(D.people).filter(p => isPilot(p.rank) && !p.sector).length;
   if (un) out.push({ lvl: 'warn', t: `${un} pilot${un > 1 ? 's' : ''} without a confirmed sector`, d: 'They are never proposed until you confirm the sector', href: '/pilots/?f=none' });
+  for (const p of Object.values(D.people)) if (p.role) out.push({ lvl: 'error', t: `${p.name}: cabin crew, but one document says ${p.role === 'CP' ? 'Captain' : 'First Officer'}`, d: 'Kept as cabin crew and never proposed as a pilot. Check in Cabin crew', href: '/cabin/' });
   for (const p of Object.values(D.people)) if (p.conflict) out.push({ lvl: 'error', t: `${p.name}: registered ${secName(p.sector)}, seen flying ${secName(p.conflict)}`, d: 'Check the sector', href: '/pilots/' });
   return out.sort((a, b) => (a.lvl === 'error' ? 0 : 1) - (b.lvl === 'error' ? 0 : 1));
 }
@@ -363,8 +370,9 @@ export function learn(db, S, sheet) {
   const seen = {}; let added = 0, sect = 0;
   for (const b of sheet.blocks) for (const c of b.crew) {
     const o = db.people[c.id]; if (!o) added++;
-    const p = db.people[c.id] = { sector: null, src: null, ...o, id: c.id, name: c.name, rank: c.rank, base: c.base, phones: c.phones.length ? c.phones : (o && o.phones) || [] };
-    if (b.kind === 'FLT' && isPilot(c.rank)) for (const l of b.legs) { const s = !l.dh && sectorOfReg(S, l.reg); if (s) (seen[p.id] = seen[p.id] || new Set()).add(s); }
+    const clash = o && isPilot(o.rank) !== isPilot(c.rank) && !o.roleOk, cabinRank = clash ? (isPilot(o.rank) ? c.rank : o.rank) : c.rank;
+    const p = db.people[c.id] = { sector: null, src: null, ...o, id: c.id, name: c.name, rank: o && o.roleOk ? (isPilot(o.rank) === isPilot(c.rank) ? c.rank : o.rank) : cabinRank, ...(clash ? { role: isPilot(o.rank) ? o.rank : c.rank, sector: null } : {}), base: c.base, phones: c.phones.length ? c.phones : (o && o.phones) || [] };
+    if (b.kind === 'FLT' && isPilot(c.rank) && isPilot(p.rank)) for (const l of b.legs) { const s = !l.dh && sectorOfReg(S, l.reg); if (s) (seen[p.id] = seen[p.id] || new Set()).add(s); }
   }
   for (const id in seen) {
     const p = db.people[id], s = [...seen[id]];
@@ -389,7 +397,8 @@ export function importPeople(db, list, sector, cabin) {
   let n = 0, skipped = [];
   for (const x of list) {
     const o = db.people[x.id], rank = x.rank || (o && o.rank) || (cabin ? 'CA' : null);
-    if (!rank || isPilot(rank) === !!cabin) { skipped.push(x); continue; }
+    if (!rank || isPilot(rank) === !!cabin) { skipped.push({ ...x, why: !rank ? 'position missing' : cabin ? 'is a pilot' : 'cabin crew, cannot be a pilot' }); continue; }
+    if (o && isPilot(o.rank) !== isPilot(rank)) { skipped.push({ ...x, why: isPilot(o.rank) ? 'known as a pilot' : 'cabin crew, cannot be a pilot' }); continue; }   // a list never changes a role
     if (!cabin && o && o.sector && o.sector !== sector) { skipped.push({ ...x, why: `already ${secName(o.sector)}` }); continue; }   // never move a pilot by accident
     db.people[x.id] = { base: S0, ...o, id: x.id, name: x.name || o.name, rank, phones: x.phones && x.phones.length ? x.phones : (o && o.phones) || [], sector: cabin ? null : sector, src: 'list' }; n++;
   }

@@ -73,3 +73,26 @@ x = crossCheck(D3, S, d3, '2027-01-05', 'ATR72'); assert.deepEqual(x.notCovered,
 assert.ok(D3.all.some(l => l.flt === '1500' && l.sector === 'ATR72' && l.date === '2027-01-05'), 'a fleet missing from the feuille is shown from its programme');
 assert.equal(D3.people['90040'].sector, 'ATR72'); assert.ok(!D3.all.some(l => l.date === '2027-01-05' && l.sector === 'Q400' && l.prelim), 'no double flight when the feuille covers the sector');
 console.log('sector checks passed');
+// ---- RULE 0: a purser or PNC is never a pilot
+{
+  const pil = p => ['CP', 'FO'].includes(p.rank), d = E.emptyDb(); E.importSheet(d, S, sh2);
+  // a pasted list cannot turn a purser into a Captain, nor a pilot into cabin crew
+  let r = E.importPeople(d, parseCrewList('90003 CHARLIE CYLIA CP\n90021 QUEBEC, QAIS PU\n90022 CA FO SIERRA, SAMI PU').out, 'Q400', false);
+  assert.equal(r.n, 0); assert.equal(r.skipped.length, 2); assert.equal(d.people['90003'].rank, 'PU');
+  r = E.importPeople(d, parseCrewList('90001 ALPHA, ANIS CA').out, null, true); assert.equal(r.n, 0); assert.equal(d.people['90001'].rank, 'CP');
+  // a sector programme that calls her a Captain: she stays cabin crew, is reported and never proposed
+  d.prog = { Q400: prog('DH8D', [['90003', 'CHARLIE CYLIA', 'CP', {}, []], ['90011', 'KILO, KARIM', 'CP', {}, []]]) };
+  let x = E.derive(d, S), l = x.all.find(q => q.flt === '2374' && q.date === '2027-01-05');
+  assert.equal(x.people['90003'].rank, 'PU'); assert.equal(x.people['90003'].role, 'CP'); assert.ok(E.alertsOf(x, S, d, '2027-01-05').some(a => /cabin crew, but/.test(a.t)));
+  for (const rk of ['CP', 'FO']) { const C = E.candidates(x, S, d, E.rotFor(x, S, l, '90001'), rk); assert.ok([...C.list.map(q => q.p), ...C.confirm].every(pil), 'only pilots for a pilot seat'); }
+  assert.ok(E.candidates(x, S, d, E.rotFor(x, S, l, '90003'), 'PU').list.every(q => q.p.rank === 'PU')); assert.ok(E.candidates(x, S, d, E.rotFor(x, S, l, '90004'), 'CA').list.every(q => !pil(q.p)));
+  // a forced change is ignored
+  d.changes.push({ id: 'z', date: '2027-01-05', legKeys: [l.key], outId: '90001', inId: '90003', rank: 'CP' }); x = E.derive(d, S); assert.ok(!x.legs.get(l.key).crew.some(c => c.rank === 'CP'));
+  // a feuille that prints a purser as Captain does not count her as a pilot
+  d.changes = []; d.prog = {}; E.importSheet(d, S, parseSheet(sheet.replace('PU 90003', 'CP 90003').replace('05/01/2027', '06/01/2027'))); x = E.derive(d, S);
+  assert.equal(x.people['90003'].rank, 'PU'); assert.equal(x.people['90003'].sector, null); l = x.all.find(q => q.flt === '2374' && q.date === '2027-01-06'); assert.equal(l.crew.filter(c => c.rank === 'CP').length, 1); assert.ok(E.crewCheck(l, x.people, S).some(c => /not counted as a pilot/.test(c.t)));
+  // the door of a sector
+  const { onlySector } = await import('../src/sector/lib/source.js'); const R = onlySector({ crews: [{ id: '1', name: 'A', rank: 'CP', type: 'DH8D' }, { id: '2', name: 'B', rank: 'PU', type: 'DH8D' }, { id: '3', name: 'C', rank: 'FO', type: 'DH8D' }] }, 'Q400', new Set(['3'])); assert.deepEqual(R.crews.map(c => c.id), ['1']); assert.deepEqual(R.leftOut, ['B', 'C']);
+  assert.equal(parseTQA(rowsOfText('PNC\tTANGO\tCP\tCM\t/\tCM\tUNIFORM\tSBY\tSF2374\tALG'), '–PNC- JOURNEE DU MARDI 5 JANVIER 2027').items[0].rank, 'CA');
+  console.log('role checks passed');
+}

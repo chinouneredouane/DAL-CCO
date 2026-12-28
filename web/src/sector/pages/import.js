@@ -82,6 +82,7 @@ export default function Import() {
         </div>
         <div className="checks" id="checks">
           <b>Reader check</b>
+          {s.nr.leftOut && s.nr.leftOut.length > 0 && <div className="chk ok"><span>✓</span><div>{s.nr.leftOut.length} cabin crew left out, they are not pilots: {s.nr.leftOut.slice(0, 6).join(', ')}{s.nr.leftOut.length > 6 ? '…' : ''}</div></div>}
           {s.checks.map((c, i) => <div key={i} className={`chk ${c.level}`}><span>{c.level === 'ok' ? '✓' : c.level === 'warn' ? '!' : '✕'}</span><div>{c.text}</div></div>)}
         </div>
         {s.same && <p className="help" style={{ margin: '0 0 8px' }}>Same period as the current roster: here is what this version changes.</p>}
