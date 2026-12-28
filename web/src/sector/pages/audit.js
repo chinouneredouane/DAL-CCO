@@ -65,7 +65,7 @@ function Audit() {
       <div className="row" style={{ alignSelf: 'end', gap: 8, flexWrap: 'wrap' }}>
         <div className="seg" role="tablist"><button className={mode === 'short' ? 'on' : ''} id="mshort" onClick={() => setMode('short')}>Audit court</button><button className={mode === 'full' ? 'on' : ''} id="mfull" onClick={() => setMode('full')}>Audit complet</button></div>
         <button className="btn pri" id="apdf" onClick={() => save(true)}>Exporter en PDF ({mode === 'short' ? 'court' : 'complet'})</button></div>
-      <label className="f" style={{ gridColumn: '1/-1' }}>Observations (ajoutées à la note, facultatif)<textarea className="inp" id="mrem" rows={3} value={M.remarks} onChange={upd('remarks')} placeholder="Ex. : Le CDB NASRI et l'OPL MANSEUR achèvent leur qualification Q400 en fin de mois." /></label>
+      <label className="f" style={{ gridColumn: '1/-1' }}>Observations (ajoutées à la note, facultatif)<textarea className="inp" id="mrem" rows={3} value={M.remarks} onChange={upd('remarks')} placeholder="Ex. : Un CDB et un OPL achèvent leur qualification Q400 en fin de mois." /></label>
     </div>
     <article className="memo" lang="fr">
       <header className="lh">
