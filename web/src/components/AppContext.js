@@ -4,7 +4,7 @@ import { DEFAULTS } from '@/lib/config.js';
 import { derive, emptyDb, zt } from '@/lib/engine.js';
 import { isoOf } from '@/lib/docs.js';
 import { idbGet, idbSet } from '@/lib/idb.js';
-import { loadProg, onChange } from '@/lib/prog.js';
+import { loadProg, loadChecked, onChange } from '@/lib/prog.js';
 import { startOffline } from '@/lib/offline.js';
 const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
@@ -13,7 +13,7 @@ const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
 export function AppProvider({ children }) {
   const [raw, setDb] = useState(null);
   const [prog, setProg] = useState(null);          // the programmes, owned by each sector
-  const db = useMemo(() => raw && prog ? { ...raw, prog } : null, [raw, prog]);
+  const db = useMemo(() => raw && prog ? { ...raw, ...prog } : null, [raw, prog]);
   const [now, setNow] = useState(() => Date.now());
   const [ref, setRef] = useState(null);            // a moment chosen on the timeline; null = live
   const [picked, setPicked] = useState(null);
@@ -36,7 +36,7 @@ export function AppProvider({ children }) {
     on(); addEventListener('online', on); addEventListener('offline', on);
     const esc = e => { if (e.key === 'Escape') setDrawer(null); }; addEventListener('keydown', esc);
     try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {}); } catch (e) {}
-    startOffline(toast); loadProg().then(setProg); const off = onChange(() => loadProg().then(setProg));
+    startOffline(toast); const read = () => Promise.all([loadProg(), loadChecked()]).then(([prog, checked]) => setProg({ prog, checked })); read(); const off = onChange(read);
     return () => { off(); clearInterval(t); removeEventListener('online', on); removeEventListener('offline', on); removeEventListener('keydown', esc); };
   }, [toast]);
 

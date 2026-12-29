@@ -6,6 +6,8 @@ import { RANK } from '@/sector/lib/fmt.js';
 import { monthLabel } from '@/sector/lib/months.js';
 import Store from '@/sector/lib/store.js';
 import { SECTORS } from '@/lib/config.js';
+import MustCheck from '@/components/MustCheck';
+import useCco from '@/components/useCco';
 import { SECN } from '@/sector/current.js';
 const NAV = [['/', '◧', 'Dashboard'], ['/crosscheck/', '✓', 'Cross-check'], ['/roster/', '▦', 'Roster'], ['/rosters/', '☰', 'Pilot rosters'], ['/hours/', '◷', 'Block hours'], ['/rotations/', '⇢', 'Rotations'], ['/alerts/', '!', 'Alerts'], ['/training/', '✦', 'Training'], ['/audit/', '▤', 'Audit'], ['/swaps/', '⇄', 'Swaps'], ['/planning/', '✎', 'Planning'], ['/import/', '⤓', 'Update'], ['/settings/', '⚙', 'Settings']];
 const TITLE = { '/': 'Dashboard', '/crosscheck/': 'Programme, feuille and TQA', '/roster/': 'Roster', '/rosters/': 'Individual pilot rosters', '/hours/': 'Block hours', '/rotations/': 'Rotations and crew pairing', '/alerts/': 'Alerts', '/training/': 'Training', '/audit/': 'Audit du secteur', '/swaps/': 'Crew swaps (permutations)', '/planning/': 'Planning messages and Change Brief', '/import/': 'Programme update', '/settings/': 'Settings and rules', '/crew/': 'Pilot' };
@@ -16,6 +18,12 @@ function Search() {
   const go = v => { const c = find(v); if (c) { setQ(''); router.push(`/crew/?id=${c.id}`); } else if (v.trim()) toast(`No ${SECN()} pilot matches "${v.trim()}"`); };
   return (<><input className="inp" id="gsearch" list="gpilots" placeholder="Search pilot by name or ID" autoComplete="off" style={{ width: 240 }} value={q} onChange={e => { setQ(e.target.value); if (/\(\d+\)$/.test(e.target.value)) go(e.target.value); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); go(q); } }} />
     <datalist id="gpilots">{R.crews.map(c => <option key={c.id} value={`${c.name} (${c.id})`}>{RANK[c.rank]}{isInstr(c.id) ? ' · ' + S.instructorRole : ''}</option>)}</datalist></>);
+}
+/* mismatches of this sector only */
+function Must({ sector }) {
+  const { D, S, db } = useCco(), [one] = useState([sector]); if (!D) return null;
+  const today = new Date().toISOString().slice(0, 10), past = D.sheetDates.filter(d => d <= today);
+  return <MustCheck D={D} S={S} db={db} sectors={one} viewed={D.dates.includes(today) && D.sheetDates.includes(today) ? today : past[past.length - 1]} from={today} actions={(i, close) => <>{i.id && <Link href={`/crew/?id=${i.id}`} onClick={close}>Open pilot</Link>}<Link href="/import/" onClick={close}>Update</Link></>} />;
 }
 export default function Shell({ children }) {
   const app = useApp(), path = usePathname(), p = path.endsWith('/') ? path : path + '/';
@@ -33,7 +41,7 @@ export default function Shell({ children }) {
       <div className="secbar"><OutLink href="/">All sectors</OutLink>{SECTORS.map(s => <OutLink key={s.id} href={`/s/${s.id.toLowerCase()}/`} className={`sb-${s.id} ${s.id === sector ? 'on' : ''}`} aria-current={s.id === sector ? 'page' : undefined}>{s.name}</OutLink>)}</div>
       <header className="top">
         <div><h1>{TITLE[p] || SECN()}</h1><div className="meta">{R ? `${monthLabel(R.period.from.slice(0, 7))} · ${R.crews.length} pilots · ${R.source}${EV && EV.history ? ` · checked with ${monthLabel(EV.history)}` : ''}` : `${SECN()}: no programme loaded`}</div></div>
-        <span className="sp" />{!online && <span className="net">Offline</span>}
+        <span className="sp" /><Must sector={sector} />{!online && <span className="net">Offline</span>}
         {monthKeys.length > 1 && R && <select className="inp" id="month" value={R.period.from.slice(0, 7)} onChange={e => { Store.setActive(e.target.value); refresh(); }} title="Roster month">{monthKeys.map(k => <option key={k} value={k}>{monthLabel(k)}</option>)}</select>}
         {R && <Search />}{p !== '/import/' && <Link className="btn pri top-import" href="/import/">Update {SECN()}</Link>}
       </header>

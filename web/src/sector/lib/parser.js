@@ -71,8 +71,10 @@
         const tafb = blk.find(w => /^(TAFB|DHDair|DHDgrd|CREDIT)$/.test(w.text) && w.x0 < 25 && w.top > s.top + 30);
         const cut = tafb ? (blockRow && blockRow.top > tafb.top ? null : tafb.top - 1) : null;
         const left = blk.filter(w => w.x1 < firstCol + 2).sort((a, b) => (Math.round(a.top) - Math.round(b.top)) || (a.x0 - b.x0)).map(w => w.text).join(' ').replace(/_+/g, ' ');
-        const m = left.match(/[A-Z]{3}\s+(DH8\w|B73\w|73\w|AT\w\w|ATR\w*|\*+|ALL)\s+(CP|FO|CC|PU|SA|CA|ST|SP|STG)\s+(.*?)\s+(\d{4,6})\s+BLOCK\s*>\s*([\d:]+)/);
+        const m = left.match(/[A-Z]{3}\s+(?:((?:DH8\w|B73\w|73\w|AT\w\w|ATR\w*|\*+|ALL)(?:[\s\/,]+(?:DH8\w|B73\w|73\w|AT\w\w|ATR\w*|\*+|ALL))*)\s+)?(CP|FO|CC|PU|SA|CA|ST|SP|STG)\s+(.*?)\s+(\d{4,6})\s+BLOCK\s*>\s*([\d:]+)/);
         if (!m) return;
+        // cabin crew may have several aircraft types, or none; a pilot always has exactly one
+        m[1] = m[1] || ''; if (/^(CP|FO)$/.test(m[2]) && (!m[1] || /[\s\/,]/.test(m[1].trim()))) return;
         const days = Array.from({ length: hdr.length }, () => []);
         blk.filter(w => w.x1 >= firstCol + 2).sort((a, b) => (Math.round(a.top) - Math.round(b.top)) || (a.x0 - b.x0)).forEach(w => {
           if (/^_+$/.test(w.text)) return;

@@ -30,7 +30,8 @@ export function crossCheck(D, S, db, date, sector) {
   for (const id in D.byId) { const p = D.people[id]; if (p && (cabin ? !isPilot(p.rank) : isPilot(p.rank) && p.sector === sector) && D.byId[id].some(d => d.date === date && ['sheet', 'next'].includes(d.src))) ids.add(id); }
   for (const id of ids) {
     const p = D.people[id]; if (!p) continue;
-    const P = programmed({ [sector]: prog[sector] }, id, date), mine = (D.byId[id] || []).filter(d => d.date === date && ['sheet', 'next'].includes(d.src));
+    const P = programmed({ [sector]: prog[sector] }, id, date); if (R.manual && (!P || !P.kind)) continue;   // typed by hand: an empty day means "not entered"
+    const mine = (D.byId[id] || []).filter(d => d.date === date && ['sheet', 'next'].includes(d.src));
     const a = mine.find(d => d.kind === 'FLT' || d.changed) || mine[0], isF = a && (a.kind === 'FLT' || a.changed);
     if (partial && !a) continue;                          // the next-day column only lists people on duty the day before
     const L = isF ? a.legs.map(l => D.legs.get(l.key)) : [], route = L.length ? L.reduce((r, l) => [...r, ...l.route.slice(r.length ? 1 : 0)], []) : a && isF ? [a.from, a.to] : [];
@@ -53,12 +54,14 @@ export function crossCheck(D, S, db, date, sector) {
     if (ab) why = `absent: ${ab.code || 'TQA'}${ab.date === date ? ` (TQA ${ab.group})` : `, since ${ab.date.slice(8)}/${ab.date.slice(5, 7)}`}`;
     else if (rp) why = `replaces ${rp.name} (TQA ${rp.group})`;
     else if (ch) why = 'changed in this app';
-    rows.push({ id, p, st, prog: P, now, d, why, leg: L[0] && L[0].key });
+    const sig = `${date}|${sector}|${id}|${st}|${P ? P.text + (st === 'time' ? zt(P.std) : '') : ''}|${now.text}${st === 'time' ? zt(now.std) : ''}`, seen = !why && (db.checked || {})[sig];
+    if (seen) why = 'checked by you';
+    rows.push({ id, p, st, prog: P, now, d, why, sig, checked: !!seen, src: a, leg: L[0] && L[0].key });
   }
   // flights
   const pf = new Map(); for (const c of R.crews) { const x = programmed({ [sector]: prog[sector] }, c.id, date); if (x && x.kind === 'FLT' && !x.dh) pf.set(num(x.flt) + x.route.join('-'), x); }
   const sheet = D.all.filter(l => l.date === date && (cabin || l.sector === sector || !l.sector)), sn = new Set(sheet.map(l => num(l.flt)));
-  const flights = [...pf.values()].filter(x => !sn.has(num(x.flt))).map(x => ({ t: `${x.flt} ${x.route.join('-')} is in the programme, not in the feuille` }));
+  const flights = (partial ? [] : [...pf.values()]).filter(x => !sn.has(num(x.flt))).map(x => { const sig = `${date}|${sector}|F${x.flt}|gone`; return { t: `${x.flt} ${x.route.join('-')} is in the programme, not in the feuille`, sig, checked: !!(db.checked || {})[sig] }; });
   // each absence line against the programme
   const tqa = abs.filter(a => a.date === date && (cabin ? a.cabin : !a.cabin && (a.sector === sector || (a.person && a.person.sector === sector)))).map(a => {
     const x = a.person && programmed({ [sector]: prog[sector] }, a.person.id, date), s = tqaStatus(a, D);
@@ -67,9 +70,44 @@ export function crossCheck(D, S, db, date, sector) {
   });
   const ord = { removed: 0, flight: 1, added: 2, route: 3, time: 4, code: 5, unknown: 6 };
   rows.sort((a, b) => !!a.why - !!b.why || ord[a.st] - ord[b.st] || a.p.name.localeCompare(b.p.name));
-  return { ready: true, partial, rows, open: rows.filter(r => !r.why).length, flights, tqa, ok, total: rows.length + ok, period: R.period, source: R.source };
+  return { ready: true, partial, rows, open: rows.filter(r => !r.why).length + flights.filter(f => !f.checked).length, flights, tqa, ok, total: rows.length + ok, period: R.period, source: R.source };
 }
 export const XT = { removed: 'Taken off', flight: 'Other flight', added: 'Added', route: 'Route changed', time: 'Time changed', code: 'Other activity', unknown: 'Not in the programme' };
 
 /* one line per sector for the "Needs attention" list */
-export const xAlerts = (D, S, db, date) => SECTORS.map(s => [s, crossCheck(D, S, db, date, s.id)]).filter(([, x]) => x.ready && x.open).map(([s, x]) => ({ lvl: 'warn', t: `${s.name}: ${x.open} difference${x.open > 1 ? 's' : ''} between the programme and the feuille`, d: 'No absence or change explains them', href: `/crosscheck/?s=${s.id}` }));
+export const xAlerts = (D, S, db, date) => [...SECTORS, { id: 'CABIN', name: 'Cabin crew' }].map(s => [s, crossCheck(D, S, db, date, s.id)]).filter(([, x]) => x.ready && x.open).map(([s, x]) => ({ lvl: 'warn', t: `${s.name}: ${x.open} difference${x.open > 1 ? 's' : ''} between the programme and the feuille`, d: 'No absence or change explains them', href: `/crosscheck/?s=${s.id}` }));
+
+/* Cabin crew programme against the pilot programmes, flight by flight. Used on days without a feuille:
+   when the feuille is there, both programmes are already compared with it. */
+export function cabinVsPilots(D, S, db, date) {
+  const prog = db.prog || {}, C = programmeOf(prog, 'CABIN', date); if (!C || D.listed[date]) return [];
+  const pil = new Map(), cab = new Map(), ck = db.checked || {}; let all = true;
+  for (const s of SECTORS) { const R = programmeOf(prog, s.id, date); if (!R) { all = false; continue; }
+    for (const c of R.crews) { const x = programmed({ [s.id]: prog[s.id] }, c.id, date); if (x && x.kind === 'FLT' && !x.dh && !pil.has(num(x.flt))) pil.set(num(x.flt), { ...x, sector: s.id }); } }
+  if (!pil.size) return [];
+  for (const c of C.crews) { const p = D.people[c.id]; if (p && isPilot(p.rank)) continue; const x = programmed({ CABIN: prog.CABIN }, c.id, date); if (!x || x.kind !== 'FLT' || x.dh) continue; const k = num(x.flt), o = cab.get(k) || { ...x, n: 0, who: [] }; if ((p ? p.rank : c.rank) !== 'STG') o.n++; o.who.push((p || c).name.split(',')[0]); cab.set(k, o); }
+  const out = [], add = (k, t, d) => { const sig = `${date}|CABIN|P${k}|${t}`; out.push({ sig, checked: !!ck[sig], t, d }); };
+  for (const [k, x] of pil) {
+    const c = cab.get(k), need = S.cabinMin[x.sector] || 0, nm = `${x.flt} ${x.route.join('-')} (${secName(x.sector)})`;
+    if (!c) { if (need && !C.manual) add(k, `${nm}: pilots are programmed, no cabin crew`, `STD ${zt(x.std)}Z, ${need} cabin crew needed`); continue; }
+    if (c.n < need && !C.manual) add(k, `${nm}: cabin crew ${c.n} of ${need}`, c.who.join(', '));
+    if (Math.abs(c.std - x.std) >= 5 * MIN) add(k, `${nm}: STD ${zt(x.std)}Z for the pilots, ${zt(c.std)}Z for the cabin crew`, c.who.join(', '));
+    else if (c.route.length && x.route.length && c.route.join() !== x.route.join()) add(k, `${nm}: the cabin crew flies ${c.route.join('-')}`, c.who.join(', '));
+  }
+  if (all) for (const [k, c] of cab) if (!pil.has(k)) add(k, `${c.flt} ${c.route.join('-')}: cabin crew are programmed, no pilot`, c.who.join(', '));
+  return out;
+}
+
+/* Everything that must be checked, for the pop-up. sectors: which ones; from: first day looked at */
+export function mustCheck(D, S, db, { sectors, viewed, from }) {
+  const out = [], days = [...new Set([viewed, ...D.dates.filter(d => d >= from)])].filter(Boolean).sort();
+  for (const date of days) for (const s of sectors) {
+    const X = crossCheck(D, S, db, date, s), n = s === 'CABIN' ? 'Cabin crew' : secName(s), base = { date, s, n };
+    if (X.ready) {
+      for (const f of X.flights) if (!f.checked) out.push({ ...base, sig: f.sig, t: f.t, d: '' });
+      for (const r of X.rows) if (!r.why) out.push({ ...base, sig: r.sig, id: r.id, leg: r.leg, t: `${r.p.name}: ${XT[r.st].toLowerCase()}`, d: r.d || `Programme: ${r.prog ? r.prog.text : 'not listed'}. Feuille: ${r.now.text}` });
+    }
+    if (s === 'CABIN') for (const f of cabinVsPilots(D, S, db, date)) if (!f.checked) out.push({ ...base, sig: f.sig, t: f.t, d: f.d });
+  }
+  return out;
+}

@@ -120,3 +120,24 @@ console.log('sector checks passed');
   assert.deepEqual(C.list.map(q => q.p.id), ['E1', 'E2', 'AV', 'S1', 'S2', 'RL']); assert.equal(C.list[0].hours, 200);
   console.log('duty days, alerts and call order checks passed');
 }
+// ---- cabin crew programme, duties changed by hand, and what must be checked
+{
+  const CD = await import('../src/lib/cabinduty.js'), X = await import('../src/lib/xcheck.js'), d = E.emptyDb(); E.importSheet(d, S, sh2);
+  const sheetCab = act(4, '2374', ['ALG', 'ELU', 'ALG'], '06:20', '09:20');
+  d.prog = { CABIN: prog('', [['90003', 'CHARLIE CYLIA', 'PU', { 4: '2374' }, [sheetCab]], ['90004', 'DELTA DALIA', 'CA', { 4: 'SBY' }, []]]), Q400: prog('DH8D', [['90001', 'ALPHA, ANIS', 'CP', { 4: '2374', 6: '2400' }, [sheetCab, act(6, '2400', ['ALG', 'ORN', 'ALG'], '10:00', '13:00')]], ['90002', 'BRAVO, Badis', 'FO', { 4: '2374' }, [sheetCab]]]) };
+  const get = () => { const D = E.derive(d, S); return { D, L: X.mustCheck(D, S, d, { sectors: ['CABIN', 'Q400'], viewed: '2027-01-05', from: '2027-01-05' }) }; };
+  let { D, L } = get(); const q = L.filter(i => i.date === '2027-01-05'); assert.deepEqual(q.map(i => i.id), ['90004']);
+  assert.ok(L.some(i => i.date === '2027-01-07' && /2400.*no cabin crew/.test(i.t)), 'pilots programmed without cabin crew');
+  // "Checked" removes it; a different mismatch comes back
+  d.checked = { [q[0].sig]: 'x' }; assert.ok(!get().L.some(i => i.id === '90004' && i.date === '2027-01-05')); d.checked = {};
+  // correcting the duty from the feuille removes it too
+  let R = d.prog.CABIN.months['2027-01']; R = CD.setDuty(R, D.people['90004'], '2027-01-05', CD.dutyFromSheet(D, '90004', '2027-01-05'), S); d.prog.CABIN.months['2027-01'] = R; assert.ok(!get().L.some(i => i.id === '90004' && i.date === '2027-01-05')); assert.equal(Object.keys(R.edits).length, 1);
+  // pasted duties; a pilot is refused
+  ({ D } = get()); const P = CD.parseDuties('90003 07/01 2400\n90004 07/01 SBY 05:00 15:00\n90004 08/01-09/01 RLH\n90001 07/01 RLH\n90003 07/01 9999\nzzz', { D, year: 2027, find: () => null });
+  assert.equal(P.out.length, 4); assert.equal(P.bad.length, 3); assert.ok(/is a pilot/.test(P.bad[0].why)); assert.deepEqual(P.out[0].duty.route, ['ALG', 'ORN', 'ALG']); assert.throws(() => CD.setDuty(R, D.people['90001'], '2027-01-07', { code: 'RLH' }, S));
+  for (const x of P.out) R = CD.setDuty(R, x.p, x.date, x.duty, S); d.prog.CABIN.months['2027-01'] = R; L = get().L; assert.ok(L.some(i => /2400.*cabin crew 1 of 2/.test(i.t)));
+  assert.equal(R.crews.find(c => c.id === '90004').codes[8], 'RLH');
+  // a newer programme of the month, with my changes kept
+  assert.equal(CD.reapply(prog('', [['90003', 'C', 'PU', {}, []], ['90004', 'D', 'CA', {}, []]]).months['2027-01'], R.edits, D.people, S).crews[0].codes[6], '2400');
+  console.log('cabin crew update and must-be-checked checks passed');
+}

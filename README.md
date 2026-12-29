@@ -12,6 +12,9 @@ Next.js 14, static export: no server, works offline after the first visit, insta
 - **Each sector is updated only from its own AIMS programme.** Storage, settings, swaps and audits are separate. The Q400 sector can also take the programme already loaded in the Q400 app on the same device (read only).
 - **The overview** shows all flights of all sectors. It reads the four programmes, the feuille de mouvement and the TQA, and marks every difference that nothing explains.
 
+- **Cabin crew** has its own update too (`/cabin/update/`), and a month grid where each duty can be changed by hand or from pasted lines (`/cabin/duties/`).
+- **Must be checked**: a window opens when a programme, the cabin crew duties and the feuille disagree and no TQA or change explains it. Each line stays until it is corrected or marked as checked.
+
 ## Rules built in
 
 0. **A purser or PNC is never a pilot.** If any document says cabin crew, the person stays cabin crew until the CCO confirms otherwise.

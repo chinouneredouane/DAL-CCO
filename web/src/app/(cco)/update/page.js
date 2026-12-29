@@ -4,7 +4,6 @@ import { useApp } from '@/components/AppContext';
 import { Card, Sec, last } from '@/components/ui';
 import { SECTORS, isPilot, secName } from '@/lib/config.js';
 import { importSheet, importTqa, importPeople, tqaStatus, absences } from '@/lib/engine.js';
-import { saveCabin, dropCabin } from '@/lib/prog.js';
 import { parseCrewList } from '@/lib/docs.js';
 import { readFile, readText } from '@/lib/read.js';
 import Link from 'next/link';
@@ -38,15 +37,12 @@ export default function Update() {
 }
 
 function SectorCard({ s, cabin }) {
-  const { db, D, F, update, toast, ask } = useApp(), [msg, setMsg] = useState(null), [txt, setTxt] = useState('');
+  const { db, D, F, update } = useApp(), [msg, setMsg] = useState(null), [txt, setTxt] = useState('');
   const P = Object.values(D.people).filter(p => cabin ? !isPilot(p.rank) : isPilot(p.rank) && p.sector === s.id), pr = db.prog[s.id], M = pr ? Object.values(pr.months).sort((a, b) => b.period.from.localeCompare(a.period.from)) : [];
-  const file = async f => { if (!f) return; setMsg({ t: 'Reading…' }); try { const r = await readFile(f); if (r.kind !== 'month') { setMsg({ e: 1, t: 'Not a monthly AIMS crew schedule.' }); return; }
-    const c = r.roster.crews.filter(x => !isPilot(x.rank)); if (!c.length) { setMsg({ e: 1, t: 'No cabin crew in this PDF. Pilot programmes go in their sector.' }); return; }
-    await saveCabin({ ...r.roster, crews: c }); setMsg({ t: `${c.length} cabin crew, ${r.roster.period.from} to ${r.roster.period.to}.` }); } catch (e) { setMsg({ e: 1, t: e.message }); } };
   const list = () => { const { out, unread } = parseCrewList(txt); if (!out.length) { setMsg({ e: 1, t: 'No line read. Write: number, name, CP or FO, phone.' }); return; } const r = update(d => importPeople(d, out, cabin ? null : s.id, cabin), `${s.name} list saved`); setMsg({ e: r.skipped.length + unread.length ? 1 : 0, t: `${r.n} saved.${r.skipped.length ? ` Not used: ${r.skipped.map(x => `${last(x.name)}${x.why ? ` (${x.why})` : ' (position missing or wrong)'}`).join(', ')}.` : ''}${unread.length ? ` ${unread.length} line(s) not understood.` : ''}` }); setTxt(''); };
   return (<section className={`card seccard ${s.id}`}><header><h2>{s.name}</h2><b>{P.length}</b></header><p className="sub">{cabin ? `${P.filter(p => p.rank === 'PU').length} pursers, ${P.filter(p => p.rank === 'STG').length} trainees` : `${P.filter(p => p.rank === 'CP').length} Captains, ${P.filter(p => p.rank === 'FO').length} First Officers`}</p>
     {M.length ? M.map(m => <p key={m.period.from} className="note ok">{F.day(m.period.from)} to {F.day(m.period.to)}{m.importedAt ? `, loaded ${new Date(m.importedAt).toLocaleDateString('en-GB')}` : ''}</p>) : <p className="note warn">No programme loaded</p>}
-    {cabin ? <div className="row"><label className="btn">Load cabin programme<input type="file" hidden accept=".pdf" onChange={e => { file(e.target.files[0]); e.target.value = ''; }} /></label>{M.length > 0 && <button className="btn sm" onClick={async () => { if (await ask('Remove the cabin crew programme from this device?', 'Remove')) dropCabin(); }}>Remove</button>}</div> : <Link className="btn pri" href={`/s/${s.id.toLowerCase()}/import/`}>Update {s.name}</Link>}
+    <Link className="btn pri" href={cabin ? '/cabin/update/' : `/s/${s.id.toLowerCase()}/import/`}>Update {s.name}</Link>{cabin && <Link className="link" href="/cabin/duties/">Change duties</Link>}
     <details className="or"><summary>Paste a list</summary><textarea className="inp mono" rows={4} value={txt} onChange={e => setTxt(e.target.value)} placeholder={cabin ? '41000 NAME FIRST NAME CA 0661000000' : '40000 NAME, FIRST NAME CP 0661000000'} /><button className="btn sm pri" disabled={!txt.trim()} onClick={list}>Save list</button></details>
     {msg && <p className={`note ${msg.e ? 'warn' : 'ok'}`}>{msg.t}</p>}</section>);
 }
