@@ -1,0 +1,23 @@
+name: weather
+on:
+  schedule:
+    - cron: '7,27,47 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/**']
+permissions:
+  contents: write
+concurrency: weather
+jobs:
+  weather:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/scripts/weather.py
+      # one commit only on the branch "weather": no history, the site itself is not rebuilt
+      - run: |
+          mkdir /tmp/w && cp weather.json /tmp/w/ && cd /tmp/w && git init -q -b weather && git add weather.json
+          git -c user.name=weather -c user.email=actions@users.noreply.github.com commit -qm "METAR and TAF"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" weather
