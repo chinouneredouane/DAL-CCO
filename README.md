@@ -58,6 +58,8 @@ Next.js 14, static export: no server, works offline after the first visit, insta
 
 Documents are read in the browser and stored on that device only. This repository is public: **never commit duty sheets, TQA files or backups**, they hold names and phone numbers (`.gitignore` blocks PDF, Word and Excel files). The tests use invented names.
 
+A lock screen (`web/src/components/Lock.js`) asks for a password every 12 hours on each device. It stops casual access on a shared device. It is not encryption: the check runs in the browser and the code is public.
+
 ## Develop and publish
 
 ```bash

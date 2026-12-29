@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useMemo } from 'react';
 import { useApp } from './AppContext';
+import { lockNow } from './Lock';
 import MustCheck from './MustCheck';
 import DutyEditor from './DutyEditor';
 import { useOpenLeg } from './ui';
@@ -25,7 +26,7 @@ export default function Shell({ children }) {
     <aside className="side">
       <div className="brand"><div className="mark"><span>DAL</span><b>CCO</b></div><div><b>Crew control</b><small>Domestic Airlines</small></div></div>
       <nav className="nav">{NAV.map(([h, ic, l]) => <Link key={h} href={h} className={p === h || (h === '/cabin/' && p.startsWith('/cabin/')) ? 'on' : ''} aria-current={p === h ? 'page' : undefined}><Icon n={ic} /><span>{l}</span>{h === '/' && bad > 0 && <i className="cnt">{bad}</i>}{h === '/pilots/' && un > 0 && <i className="cnt y">{un}</i>}</Link>)}<p className="navh">Manage a sector</p>{SECTORS.map(s => <Link key={s.id} href={`/s/${s.id.toLowerCase()}/`} className={`ns ${s.id}`}><i className="dot" /><span>{s.name}</span></Link>)}<Link href="/cabin/duties/" className="ns CABIN"><i className="dot" /><span>Cabin crew duties</span></Link></nav>
-      <div className="foot">Version {new Date(process.env.NEXT_PUBLIC_BUILD).toLocaleDateString('en-GB')}</div>
+      <div className="foot"><button className="link" onClick={lockNow}>Lock</button><br />Version {new Date(process.env.NEXT_PUBLIC_BUILD).toLocaleDateString('en-GB')}</div>
     </aside>
     <div className="main">
       <header className="top">

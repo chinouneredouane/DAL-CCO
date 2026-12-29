@@ -1,5 +1,6 @@
 import './globals.css';
 import { AppProvider } from '@/components/AppContext';
+import Lock from '@/components/Lock';
 import Shell from '@/components/Shell';
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
@@ -16,7 +17,7 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en">
       <body>
-        <AppProvider><Shell>{children}</Shell></AppProvider>
+        <Lock><AppProvider><Shell>{children}</Shell></AppProvider></Lock>
       </body>
     </html>
   );
