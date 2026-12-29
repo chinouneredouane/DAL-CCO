@@ -10,6 +10,7 @@
  "icons",
  "index.html",
  "index.txt",
+ "live",
  "manifest.webmanifest",
  "pdf.worker.min.js",
  "pilots",
@@ -19,5 +20,6 @@
  "settings",
  "sw.js",
  "treatment",
- "update"
+ "update",
+ "weather"
 ]

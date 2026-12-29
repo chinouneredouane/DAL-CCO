@@ -141,3 +141,15 @@ console.log('sector checks passed');
   assert.equal(CD.reapply(prog('', [['90003', 'C', 'PU', {}, []], ['90004', 'D', 'CA', {}, []]]).months['2027-01'], R.edits, D.people, S).crews[0].codes[6], '2400');
   console.log('cabin crew update and must-be-checked checks passed');
 }
+// ---- weather
+{
+  const W = await import('../src/lib/wx.js'), now = Date.parse('2026-12-29T21:40:00Z'), h = s => Date.parse(s + ':00Z');
+  const m = W.readMetar('DAAG 292130Z 16002KT 8000 FEW013 09/07 Q1026=', now); assert.equal(m.t, h('2026-12-29T21:30')); assert.equal(m.vis, 8000); assert.equal(m.temp, 9); assert.equal(m.qnh, 1026); assert.equal(W.level(m), 0);
+  assert.equal(W.readMetar('DAAT 292100Z 01004KT CAVOK 09/M10 Q1024', now).dew, -10); assert.equal(W.level(W.readMetar('DAOF 292100Z 09028G38KT 0800 BLSA VV003 20/M02 Q1012', now)), 2);
+  const t = W.readTaf('TAF DAAG 291700Z 2918/3018 VRB02KT 9999 FEW023 PROB30 3002/3008 4000 BR BECMG 3010/3012 22010KT=', now); assert.equal(t.to, h('2026-12-30T18:00')); assert.equal(t.groups.length, 3);
+  let a = W.at(t, h('2026-12-30T05:00')); assert.equal(a.level, 1); assert.match(W.say(a.bad), /30% chance of mist, 4000 m/); a = W.at(t, h('2026-12-30T13:00')); assert.equal(a.level, 0); assert.equal(a.base.wind.spd, 10); assert.equal(W.at(t, h('2026-12-31T05:00')), null);
+  const f = W.readTaf('TAF AMD DABC 311700Z 3118/0118 00000KT 9999 SCT020 TEMPO 0100/0106 0400 FG VV001 FM010800 27015KT CAVOK', h('2026-12-31T20:00')); assert.equal(f.to, h('2027-01-01T18:00')); a = W.at(f, h('2027-01-01T03:00')); assert.equal(a.level, 2); assert.match(W.say(a.bad), /at times fog, 400 m, ceiling 100 ft/); assert.equal(W.at(f, h('2027-01-01T09:00')).level, 0);
+  assert.equal(W.wxWord('+TSRA'), 'heavy thunderstorm with rain'); assert.equal(W.wxWord('VCTS'), 'thunderstorm nearby'); assert.equal(W.wxWord('FEW023'), null); assert.equal(W.wxWord('BLSA'), 'blowing sand');
+  const legs = [{ key: 'k', flt: '1', route: ['ALG', 'CZL'], arr: 'CZL', eta: h('2027-01-01T03:00') }], n2 = h('2026-12-31T20:00'), wx = { m: {}, t: { DABC: f.raw } }; assert.equal(W.wxAlerts(legs, wx, n2).length, 1); assert.equal(W.destinations(legs, wx, n2)[0].level, 2); assert.equal(W.icao('DAEF'), 'DAEF');
+  console.log('weather checks passed');
+}

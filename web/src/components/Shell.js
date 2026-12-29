@@ -8,10 +8,10 @@ import DutyEditor from './DutyEditor';
 import { useOpenLeg } from './ui';
 import { alertsOf } from '@/lib/engine.js';
 import { isPilot, SECTORS } from '@/lib/config.js';
-const P = { x: 'M4 12l5 5L20 6', dash: 'M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z', fl: 'M2 16l20-6-3-3-6 2-6-6-2 1 3 6-4 1-2-2-1 1z', pil: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-7 8-7s8 3 8 7z', cab: 'M8 11a3 3 0 100-6 3 3 0 000 6zM16 11a3 3 0 100-6 3 3 0 000 6zM1 20c0-4 3-7 7-7s7 3 7 7zM17 20h6c0-4-3-7-6-7', dh: 'M4 7h12l-3-3M20 17H8l3 3', plan: 'M4 4h16v16H4zM8 9h8M8 13h8M8 17h4', tr: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3', up: 'M12 3v12M7 10l5 5 5-5M4 21h16', set: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4' };
-const NAV = [['/', 'dash', 'Dashboard'], ['/flights/', 'fl', 'Flights'], ['/pilots/', 'pil', 'Pilots'], ['/cabin/', 'cab', 'Cabin crew'], ['/crosscheck/', 'x', 'Cross-check'], ['/positioning/', 'dh', 'Positioning'], ['/planning/', 'plan', 'Planning'], ['/treatment/', 'tr', 'Daily treatment'], ['/update/', 'up', 'Update'], ['/settings/', 'set', 'Settings']];
+const P = { wx: 'M7 18h10a4 4 0 000-8 6 6 0 00-11.500 1.500A3.500 3.500 0 007 18z', live: 'M12 21s7-6.500 7-12a7 7 0 10-14 0c0 5.500 7 12 7 12zM12 11.500a2.500 2.500 0 100-5 2.500 2.500 0 000 5z', x: 'M4 12l5 5L20 6', dash: 'M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z', fl: 'M2 16l20-6-3-3-6 2-6-6-2 1 3 6-4 1-2-2-1 1z', pil: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-7 8-7s8 3 8 7z', cab: 'M8 11a3 3 0 100-6 3 3 0 000 6zM16 11a3 3 0 100-6 3 3 0 000 6zM1 20c0-4 3-7 7-7s7 3 7 7zM17 20h6c0-4-3-7-6-7', dh: 'M4 7h12l-3-3M20 17H8l3 3', plan: 'M4 4h16v16H4zM8 9h8M8 13h8M8 17h4', tr: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3', up: 'M12 3v12M7 10l5 5 5-5M4 21h16', set: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4' };
+const NAV = [['/', 'dash', 'Dashboard'], ['/flights/', 'fl', 'Flights'], ['/pilots/', 'pil', 'Pilots'], ['/cabin/', 'cab', 'Cabin crew'], ['/crosscheck/', 'x', 'Cross-check'], ['/weather/', 'wx', 'Weather'], ['/live/', 'live', 'Live map'], ['/positioning/', 'dh', 'Positioning'], ['/planning/', 'plan', 'Planning'], ['/treatment/', 'tr', 'Daily treatment'], ['/update/', 'up', 'Update'], ['/settings/', 'set', 'Settings']];
 const ALLS = [...SECTORS.map(s => s.id), 'CABIN'];
-const LINE = ['x', 'dh', 'plan', 'tr', 'up', 'set'];
+const LINE = ['wx', 'live', 'x', 'dh', 'plan', 'tr', 'up', 'set'];
 const Icon = ({ n }) => <svg viewBox="0 0 24 24" aria-hidden="true" fill={LINE.includes(n) ? 'none' : 'currentColor'} stroke="currentColor" strokeWidth={LINE.includes(n) ? 2 : 0} strokeLinecap="round" strokeLinejoin="round"><path d={P[n]} /></svg>;
 
 export default function Shell({ children }) {

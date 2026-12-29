@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { useApp } from './AppContext';
 import { RANK, isPilot, secName, CITY } from '@/lib/config.js';
 import { candidates, rotFor, stateOf, crewCheck, groupName, dur, zt, MIN } from '@/lib/engine.js';
+import { LegWx } from './Weather';
 import { Sec, STATE, Tel, when, last } from './ui';
 const REASONS = ['Absent', 'Sick leave (CM)', 'Late', 'Duty time limit', 'Training', 'Operational need'];
 
@@ -26,10 +27,12 @@ export default function LegPanel({ legKey, who }) {
       {l.blocked && <input className="inp wide" placeholder="Why is it blocked? (kept with the flight)" defaultValue={l.op.note || ''} onBlur={e => e.target.value !== (l.op.note || '') && op({ note: e.target.value })} />}
       {ck.map((c, i) => <p key={i} className={`note ${c.lvl === 'error' && !l.prelim ? 'no' : 'warn'}`}>{c.t}{l.prelim && c.miss ? ' in the documents loaded' : ''}</p>)}
 
+      {l.reg && <p className="sub"><a className="link" href={`https://www.flightradar24.com/data/aircraft/${l.reg.toLowerCase()}`} target="_blank" rel="noreferrer">Follow {l.reg} on Flightradar24</a></p>}
       <h3>Crew</h3>
       <ul className="people">{ops.map(c => { const p = D.people[c.id]; return <li key={c.id} className={seat && seat.out === c.id ? 'sel' : ''}><div><b>{p.name}</b><small>{RANK[c.rank]}{c.mark ? ` · mark ${c.mark}` : ''} · {p.id}{c.duty.src === 'change' ? ' · assigned here' : ''}</small></div><Tel p={p} />{c.rank !== 'STG' && <button className="btn sm" onClick={() => setSeat({ rank: c.rank, out: c.id })}>Replace</button>}</li>; })}
         {miss.map(r => <li key={r} className="empty-seat"><div><b>{r === 'CA' ? 'Cabin crew missing' : `No ${RANK[r]}`}</b></div><button className="btn sm pri" onClick={() => setSeat({ rank: r, out: null })}>Find crew</button></li>)}
         {dh.map(c => <li key={c.id} className="dim"><div><b>{D.people[c.id].name}</b><small>{RANK[c.rank]} · travelling as passenger (positioning)</small></div></li>)}</ul>
+      {!seat && <LegWx l={l} />}
       {seat && <Finder key={seat.rank + seat.out} leg={l} seat={seat} done={() => setSeat(null)} />}
     </div>
   </>);

@@ -31,6 +31,8 @@ Next.js 14, static export: no server, works offline after the first visit, insta
 | Pilots | By sector, with this day, next day and phone. Confirm the sector of standby pilots |
 | Cabin crew | Separate list, crossed with every flight and the minimum cabin crew |
 | Cross-check | Programme, feuille de mouvement and TQA compared, sector by sector |
+| Weather | METAR and TAF of the day's destinations, worst first, with the forecast at each landing. Also in the side bar of the dashboard |
+| Live map | Aircraft on an open ADS-B map, our flights in the air, Flightradar24 link per aircraft |
 | Positioning | Who ends away from Algiers, how to bring them home, Air Algérie timetable |
 | Planning | Paste or drop a new programme: crews from the right sector, proposal as text or PDF |
 | Daily treatment | Absences (TQA) checked against the duty sheet, changes made in the app, PDF |
@@ -43,6 +45,14 @@ Next.js 14, static export: no server, works offline after the first visit, insta
 - TQA J-1 PNT and PNC, Word or copied text
 - AIMS monthly crew schedule, one PDF per sector (also a backup file of the Q400 app)
 - Flight programme messages: `SF2340 ALG1550 1700ELU` or `1846 CZL ORN 09:15 10:30`
+
+## Weather and live map
+
+- `.github/workflows/weather.yml` reads METAR and TAF from the NOAA Aviation Weather Center on a schedule (three times an hour, GitHub can run it late) and writes `weather.json` on the branch `weather`. The app reads that copy, plus the live METAR relay of VATSIM, and keeps the newest report.
+- The last reports stay readable offline, with their age. A METAR older than 2.5 hours is marked old and gives no colour.
+- The colours only draw attention. They are not operating minima, and the page does not replace the official briefing.
+- The live map is the page of adsb.lol or adsb.fi. Coverage depends on volunteer receivers and is thin in the south.
+- These two features send no crew or flight data: only airport codes and map positions leave the browser. A Flightradar24 link opens with the registration.
 
 ## Privacy
 
