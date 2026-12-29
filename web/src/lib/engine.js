@@ -3,6 +3,7 @@
    RULE 0: a purser or PNC is never a pilot. If any document says cabin crew, the person is cabin crew until the CCO confirms otherwise.
    RULE 2: aircraft of every sector (and Air Algerie) may be used to carry a pilot as a passenger (deadhead). */
 import { SECTORS, AH_ROUTES, isPilot, secName } from './config.js';
+import { CALL_ORDER, dutyRun, byHours } from './callrules.js';
 import { clean, day0, isoOf, addDays, plain } from './docs.js';
 
 export const MIN = 6e4, HOUR = 36e5, DAY = 864e5;
@@ -35,7 +36,7 @@ export function findPerson(people, name, { cabin, sector, ids } = {}) {
 
 /* Everything the screens need, computed once per change. */
 /* limits of one sector: its own Settings when it has some, else the general ones */
-const LIM = ['reportMin', 'postMin', 'restBaseH', 'restAwayH', 'fdpBaseH', 'fdpPerSectorMin', 'fdpFreeSectors', 'fdpMinH', 'maxConsecDutyDays'];
+const LIM = ['reportMin', 'postMin', 'restBaseH', 'restAwayH', 'fdpBaseH', 'fdpPerSectorMin', 'fdpFreeSectors', 'fdpMinH', 'maxConsecDutyDays', 'restAfterExtended'];
 export const limits = (S, db, sector) => { const x = db.prog && db.prog[sector] && db.prog[sector].settings; return x ? { ...S, ...Object.fromEntries(LIM.filter(k => Number.isFinite(x[k])).map(k => [k, x[k]])) } : S; };
 
 /* does the feuille of that day include this sector? */
@@ -230,7 +231,7 @@ export function rotFor(D, S, leg, outId) {
     sectors: A.reduce((s, l) => s + l.route.length - 1, 0), route: A.reduce((r, l) => [...r, ...l.route.slice(r.length ? 1 : 0)], []), flt: A.map(l => l.flt).filter((x, i, a) => a.indexOf(x) === i).join(' / '), prelim: A.some(l => l.prelim) };
 }
 
-const GROUPS = [['ASBY', 'Airport standby'], ['SBY', 'Standby'], ['EOS', 'EOS'], ['AVLB', 'Available'], ['LATER', 'On a later flight'], ['RLH', 'Rest day'], ['DONE', 'Already flew that day'], ['NONE', 'No activity known that day']];
+const GROUPS = CALL_ORDER;
 export const groupName = k => (GROUPS.find(g => g[0] === k) || [k, k])[1];
 
 export function absences(db, D, date) {
@@ -243,11 +244,22 @@ export function absences(db, D, date) {
   return out;
 }
 
+/* Flight hours of the month: from the programme of the sector when it is loaded, else from the feuilles loaded. */
+export function monthHours(D, db, date, sector) {
+  const ym = date.slice(0, 7), P = db.prog && db.prog[sector] && Object.values(db.prog[sector].months).find(r => date >= r.period.from && date <= r.period.to), out = new Map();
+  const legsOf = d => d.legs.filter(x => !x.dh).reduce((n, x) => { const l = D.legs.get(x.key); return n + (l.cancelled || l.prelim && l.route.length > 2 ? 0 : (l.sta - l.std) / MIN); }, 0);
+  if (P && !P.blockMissing) { for (const c of P.crews) out.set(c.id, c.acts.reduce((n, a) => n + (a.dh ? 0 : a.block || 0), 0)); }
+  else for (const id in D.byId) out.set(id, 0);
+  const src = P && !P.blockMissing ? ['change', 'planned'] : ['sheet', 'change', 'planned'];
+  for (const d of D.duties) if (!d.removed && src.includes(d.src) && d.date.startsWith(ym) && out.has(d.id)) out.set(d.id, out.get(d.id) + legsOf(d));
+  return { of: id => out.has(id) ? Math.round(out.get(id)) : null, from: src.length === 2 ? 'programme' : 'feuilles' };
+}
+
 export function candidates(D, S, db, rot, rank, { exclude = new Set(), now = 0 } = {}) {
   S = limits(S, db, rot.sector);
   const pilot = isPilot(rank), cabinSet = ['PU', 'SA', 'CA', 'CC'];
   const absent = new Map(absences(db, D, rot.date).filter(a => a.person).map(a => [a.person.id, a]));
-  const list = [], confirm = [], out = [];
+  const list = [], confirm = [], out = [], H = monthHours(D, db, rot.date, pilot ? rot.sector : 'CABIN');
   for (const p of Object.values(D.people)) {
     if (exclude.has(p.id)) continue;
     if (pilot ? p.rank !== rank : rank === 'PU' ? p.rank !== 'PU' : !cabinSet.includes(p.rank)) continue;
@@ -270,9 +282,9 @@ export function candidates(D, S, db, rot, rank, { exclude = new Set(), now = 0 }
     const flt = today.filter(d => d.kind === 'FLT' && d.rep != null), soon = !busy && flt.find(d => d.rep >= rot.rel && (d.rep - rot.rel) / HOUR < S.restAwayH), did = flt.some(d => d.rel <= rot.rep);
     if (soon && soon.date !== rot.date) { out.push({ p, why: 'next duty too close' }); continue; }
     const g = busy || soon ? 'LATER' : did ? 'DONE' : sb ? sb.kind : code.includes('EOS') ? 'EOS' : code.includes('AVLB') ? 'AVLB' : code.some(k => S.offCodes.includes(k)) ? 'RLH' : 'NONE';
-    const notes = []; let ok = true, sc = GROUPS.findIndex(x => x[0] === g) * 10;
-    const say = (lvl, t) => { notes.push({ lvl, t }); if (lvl === 'no') ok = false; if (lvl === 'warn') sc += 2; };
-    if (sb && sb.rep) { const cov = rot.rep >= sb.rep && rot.rep <= sb.rel; say(cov ? 'ok' : 'warn', `${sb.kind} ${zt(sb.rep)}-${zt(sb.rel)}Z ${cov ? 'covers the report time' : rot.rep < sb.rep ? 'starts after the report time' : 'ends before the report time'}`); if (!cov) sc += 25; }
+    const notes = []; let ok = true, soft = 0;
+    const say = (lvl, t) => { notes.push({ lvl, t }); if (lvl === 'no') ok = false; };
+    if (sb && sb.rep) { const cov = rot.rep >= sb.rep && rot.rep <= sb.rel; say(cov ? 'ok' : 'warn', `${sb.kind} ${zt(sb.rep)}-${zt(sb.rel)}Z ${cov ? 'covers the report time' : rot.rep < sb.rep ? 'starts after the report time' : 'ends before the report time'}`); if (!cov) soft++; }
     const his = busy || soon;
     if (his) say('warn', `flies later (${his.code || (his.legs[0] && D.legs.get(his.legs[0].key).flt) || 'flight'}, report ${zt(his.rep)}Z ${his.from}): that flight then needs a crew`);
     if (g === 'NONE') say('warn', 'nothing in the documents for this day: check AIMS');
@@ -289,19 +301,22 @@ export function candidates(D, S, db, rot, rank, { exclude = new Set(), now = 0 }
       dh = { from: loc, to: rot.from, ...deadheads(D, S, db, loc, rot.from, { after, by, now }) };
       const o = dh.own[0] || dh.ah.find(x => x.timed);
       if (o) { const rested = rot.rep - (o.eta + S.postMin * MIN) >= S.restAwayH * HOUR; if (!rested) fdpFrom = Math.min(fdpFrom, o.rep); dh.pick = { ...o, rested }; say('ok', `deadhead ${o.legs.map(l => l.flt).join(' + ')} ${loc}-${rot.from}, lands ${zt(o.eta)}Z${o.approx ? ' (approx.)' : ''}`); }
-      else { say('warn', `at ${loc}: deadhead to ${rot.from} needed, ${dh.maybe.length ? 'own flight time to confirm' : dh.ah.length ? 'ask Air Algérie' : 'no flight found'}`); sc += 4; }
+      else { say('warn', `at ${loc}: deadhead to ${rot.from} needed, ${dh.maybe.length ? 'own flight time to confirm' : dh.ah.length ? 'ask Air Algérie' : 'no flight found'}`); soft++; }
     }
     const fdp = (rot.end - fdpFrom) / MIN, mx = fdpMax(S, rot.sectors);
     if (fdp > mx) say('no', `flight duty ${dur(fdp)} over the maximum ${dur(mx)} for ${rot.sectors} sectors`);
     const nx = mine.find(d => d.rep != null && d !== sb && d !== his && d.rep >= rot.rel);
-    if (nx && (nx.rep - rot.rel) / HOUR < 48) { const r = (nx.rep - rot.rel) / MIN, need = (rot.to === S.base ? S.restBaseH : S.restAwayH) * 60; say(r >= need ? 'ok' : 'warn', `${dur(r)} before the next duty (${nx.kind === 'FLT' ? nx.code || (nx.legs[0] && D.legs.get(nx.legs[0].key).flt) || 'flight' : nx.kind} ${zt(nx.rep)}Z ${nx.date.slice(8)}/${nx.date.slice(5, 7)})${r >= need ? '' : ': move that duty'}`); }
+    if (nx && (nx.rep - rot.rel) / HOUR < 48) { const r = (nx.rep - rot.rel) / MIN, need = (rot.to === S.base ? S.restBaseH : S.restAwayH) * 60; if (r < need) soft++; say(r >= need ? 'ok' : 'warn', `${dur(r)} before the next duty (${nx.kind === 'FLT' ? nx.code || (nx.legs[0] && D.legs.get(nx.legs[0].key).flt) || 'flight' : nx.kind} ${zt(nx.rep)}Z ${nx.date.slice(8)}/${nx.date.slice(5, 7)})${r >= need ? '' : ': move that duty'}`); }
     if (rot.to !== S.base) say('info', `ends at ${rot.to}: night stop or return to ${S.base}`);
     // days in a row, only as far as the documents go
-    let run = 1; for (let d = addDays(rot.date, -1); run < 12; d = addDays(d, -1)) { const x = mine.filter(q => q.date === d); if (x.length && x.some(q => q.kind === 'FLT' || q.kind === 'SBY' || q.kind === 'ASBY' || S.groundCodes.includes(q.kind))) run++; else break; }
-    if (run > S.maxConsecDutyDays) say(run > S.maxConsecDutyDays + 1 ? 'no' : 'warn', `duty day ${run} in a row (rule: ${S.maxConsecDutyDays})`);
-    list.push({ p, g, ok, notes, dh, loc, score: sc + (ok ? 0 : 100) });
+    const state = d => { const x = mine.filter(q => q.date === d); if (x.some(q => q.kind === 'FLT' || /SBY/.test(q.kind) || S.groundCodes.includes(q.kind))) return 'duty'; if (x.some(q => S.offCodes.includes(q.kind) || S.leaveCodes.includes(q.kind))) return 'rest'; if (x.length) return 'free'; return mine.some(q => q.rep != null && q.date < d && q.rel > day0(d)) ? 'duty' : null; };
+    let before = 0; while (before < 12 && state(addDays(rot.date, -1 - before)) === 'duty') before++;
+    const run = dutyRun(before, Array.from({ length: 9 }, (_, i) => state(addDays(rot.date, 1 + i))), S); if (run) say(run.lvl, run.t);
+    list.push({ p, g, ok, notes, dh, loc, soft, hours: H.of(p.id), hoursFrom: H.from });
   }
-  list.sort((a, b) => a.score - b.score || a.p.name.localeCompare(b.p.name));
+  // RULE 3: rules respected first, then EOS, available, standby, RLH, then the lowest flight hours
+  const gi = x => GROUPS.findIndex(k => k[0] === x.g);
+  list.sort((a, b) => b.ok - a.ok || gi(a) - gi(b) || a.soft - b.soft || byHours(a.hours, b.hours) || a.p.name.localeCompare(b.p.name));
   confirm.sort((a, b) => !!b.hint - !!a.hint);
   return { list, confirm, out };
 }

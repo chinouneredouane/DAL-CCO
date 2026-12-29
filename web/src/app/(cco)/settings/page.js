@@ -6,7 +6,7 @@ import { SECTORS, DEFAULTS } from '@/lib/config.js';
 import { emptyDb } from '@/lib/engine.js';
 import { restoreProg } from '@/lib/prog.js';
 import { idbClear } from '@/lib/idb.js';
-const NUM = [['reportMin', 'Report before departure (min)'], ['postMin', 'Release after landing (min)'], ['restBaseH', 'Minimum rest at base (h)'], ['restAwayH', 'Minimum rest away (h)'], ['fdpBaseH', 'Maximum flight duty (h)'], ['fdpPerSectorMin', 'Less per extra sector (min)'], ['fdpFreeSectors', 'Sectors before reduction'], ['fdpMinH', 'Flight duty floor (h)'], ['maxConsecDutyDays', 'Duty days in a row'], ['dhBeforeStdMin', 'Deadhead lands before departure (min)'], ['dhConnectMin', 'Deadhead connection (min)'], ['callOutMin', 'Call-out time (min)'], ['turnMin', 'Minimum turnaround after a delay (min)']];
+const NUM = [['reportMin', 'Report before departure (min)'], ['postMin', 'Release after landing (min)'], ['restBaseH', 'Minimum rest at base (h)'], ['restAwayH', 'Minimum rest away (h)'], ['fdpBaseH', 'Maximum flight duty (h)'], ['fdpPerSectorMin', 'Less per extra sector (min)'], ['fdpFreeSectors', 'Sectors before reduction'], ['fdpMinH', 'Flight duty floor (h)'], ['maxConsecDutyDays', 'Duty days in a row, then 1 RLH'], ['restAfterExtended', 'RLH after one extra day'], ['dhBeforeStdMin', 'Deadhead lands before departure (min)'], ['dhConnectMin', 'Deadhead connection (min)'], ['callOutMin', 'Call-out time (min)'], ['turnMin', 'Minimum turnaround after a delay (min)']];
 export default function Settings() {
   const { db, S, update, store, ask, toast } = useApp(), [reg, setReg] = useState(''), [sec, setSec] = useState('ATR72');
   const set = (k, v) => update(d => { d.settings[k] = v; });

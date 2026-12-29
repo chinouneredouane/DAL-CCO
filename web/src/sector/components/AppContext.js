@@ -33,7 +33,7 @@ export function AppProvider({ sector, children }) {
     const S = Store.settings(), R = toFlightTimes(Store.roster(null), S);
     const base = { ready, sector, online, toast, ask, refresh, setDrawer, R, S, Store, sample: null, phones, history: Store.history(), swaps: Store.swaps(), monthKeys: Store.monthKeys() };
     if (!R) return base;
-    const PREV = toFlightTimes(Store.previous(R), S), EV = FTL.evaluateWithHistory(R, PREV, S), PAIRS = FTL.pairings(R), PAIRIDX = new Map(PAIRS.map(p => [p.key, p])), ALIDX = {};
+    const PREV = toFlightTimes(Store.previous(R), S), EV = FTL.evaluateWithHistory(R, PREV, S, Store.next(R)), PAIRS = FTL.pairings(R), PAIRIDX = new Map(PAIRS.map(p => [p.key, p])), ALIDX = {};
     for (const a of EV.alerts) { (ALIDX[a.crewId] = ALIDX[a.crewId] || {}); (ALIDX[a.crewId][a.day] = ALIDX[a.crewId][a.day] || []).push(a); }
     const crewMap = new Map(R.crews.map(c => [c.id, c])), isInstr = id => (S.instructorIds || []).includes(id);
     return { ...base, EV, PREV, PAIRS, PAIRIDX, ALIDX, TRN: FTL.training(R, S), SIMS: FTL.simSessions(R, S), F: makeFmt(R, S), crew: id => crewMap.get(id), isInstr };

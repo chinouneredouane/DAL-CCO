@@ -1,7 +1,8 @@
 'use client';
 /* Today's flights: every flight duty of the day with its live status (roster times are UTC; the clock is this
    phone's / PC's own time, shown in local time), and for each flight a "Find crew" list of the Captains and
-   First Officers to call if the flight is blocked: SBY first, EOS second, RLH third, pilots on a later flight fourth. */
+   First Officers to call if the flight is blocked: EOS, available, standby, RLH, then a later flight; lowest flight hours first in each. */
+import { dutyRun, byHours } from '@/lib/callrules.js';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from '@/sector/nav.js';
 import { useApp } from '@/sector/components/AppContext';
@@ -81,9 +82,9 @@ export default function TodayFlights() {
   );
 }
 
-/* Who to call: SBY, then EOS, then RLH, then pilots flying later today — for Captains and for First Officers. */
+/* Who to call: EOS, available, standby, RLH, then pilots flying later today, lowest block hours first — for Captains and for First Officers. */
 function CallList({ f, app, idx }) {
-  const { R, S, isInstr } = app;
+  const { R, S, EV, isInstr } = app;
   const busyIds = new Set(f.crew.map(x => x.id));
   const report = f.rep, flightEnd = f.e;
   const code = (c, d) => ((c.codes[d] || '').split(' ')[0]);
@@ -102,24 +103,26 @@ function CallList({ f, app, idx }) {
   // consecutive duty days ending the day before
   const runBefore = c => { let n = 0; for (let d = idx - 1; d >= 0; d--) { const k = code(c, d); if (k === '>' || isDutyCode(k)) n++; else break; } return n; };
 
+  const NEXT = app.Store.next(R);
+  const stateOn = (c, d) => { let k = d < R.period.days ? code(c, d) : null; if (d >= R.period.days) { const n = NEXT && NEXT.crews.find(x => x.id === c.id); k = n ? (n.codes[d - R.period.days] || '').split(' ')[0] : null; } return !k || k === '/' ? null : S.offCodes.includes(k) ? 'rest' : S.neutralCodes.includes(k) ? 'free' : 'duty'; };
   const info = (c, kind, extra, skip) => {
-    const notes = [], max = S.maxConsecDutyDays;
+    const notes = [];
     const lr = lastRelease(c, skip);   // a standby pilot is called out from his standby: rest is checked before it
     if (lr) {
       const rest = report - lr.rel, need = (lr.at === S.base ? S.restBaseH : S.restAwayH) * HOUR;
       notes.push({ ok: rest >= need, t: `rest ${dur(rest)} at report (min ${need / HOUR} h) · last ${lr.what} ${lt(lr.rel)} LT` });
       if (lr.at !== S.base) notes.push({ ok: false, t: `last duty ended at ${lr.at}, not ${S.base}` });
     }
-    const run = runBefore(c) + 1;
-    if (run === max + 1) notes.push({ ok: false, warn: true, t: `would be duty day ${run} in a row: ${S.restAfterExtended || 2} RLH needed after` });
-    else if (run > max + 1) notes.push({ ok: false, t: `would be duty day ${run} in a row (rule: ${max} + 1 RLH, or ${max + 1} + ${S.restAfterExtended || 2} RLH)` });
-    else if (run === max) notes.push({ ok: true, warn: true, t: `duty day ${run} in a row: RLH needed the next day` });
-    return { c, kind, extra, notes, legal: notes.every(n => n.ok || n.warn) };
+    const after = Array.from({ length: 9 }, (_, i) => stateOn(c, idx + 1 + i)), run = dutyRun(runBefore(c), after, S);
+    if (run) notes.push({ ok: run.lvl === 'ok', warn: run.lvl === 'warn', t: run.t });
+    const hrs = R.blockMissing ? null : EV.stats[c.id].blockMin;
+    if (hrs != null) extra += ` · ${Math.floor(hrs / 60)}h${String(hrs % 60).padStart(2, '0')} block this month`;
+    return { c, kind, extra, notes, hrs, legal: notes.every(n => n.ok || n.warn) };
   };
 
   const build = rank => {
     const pool = R.crews.filter(c => c.rank === rank && !busyIds.has(c.id));
-    const sby = [], eos = [], rlh = [], late = [], noCall = [];
+    const sby = [], eos = [], avl = [], rlh = [], late = [], noCall = [];
     for (const c of pool) {
       const k = code(c, idx);
       const sb = c.acts.find(a => a.kind === 'SBY' && a.day === idx);
@@ -131,15 +134,16 @@ function CallList({ f, app, idx }) {
         continue;
       }
       if (k === 'EOS') { eos.push(info(c, 'EOS', 'EOS today')); continue; }
+      if (k === 'AVLB') { avl.push(info(c, 'AVLB', 'Available today')); continue; }
       if ((S.noCallCodes || ['ROFF']).includes(k)) { noCall.push(c); continue; }   // ROFF: never called
       if (k === 'RLH') { rlh.push(info(c, 'RLH', 'RLH today')); continue; }
       const later = c.acts.filter(a => a.kind === 'FLT' && !a.dh && a.day === idx && Date.parse(a.start) > f.s);
       if (later.length) { const a = later[0]; late.push({ ...info(c, 'LATE', `flies ${a.flt} later: STD ${lt(Date.parse(a.start))} LT`), order: -Date.parse(a.start) }); }
     }
-    sby.sort((a, b) => a.order - b.order || Number(b.legal) - Number(a.legal));
-    [eos, rlh].forEach(L => L.sort((a, b) => Number(b.legal) - Number(a.legal)));
-    late.sort((a, b) => a.order - b.order);
-    return { groups: [['1 · On standby (SBY)', sby], ['2 · On EOS', eos], ['3 · On rest day (RLH)', rlh], ['4 · On a later flight today', late]], noCall };
+    const low = (a, b) => Number(b.legal) - Number(a.legal) || byHours(a.hrs, b.hrs) || a.c.name.localeCompare(b.c.name);
+    sby.sort((a, b) => a.order - b.order || low(a, b));
+    [eos, avl, rlh, late].forEach(L => L.sort(low));
+    return { groups: [['1 · On EOS', eos], ['2 · Available (AVLB)', avl], ['3 · On standby (SBY)', sby], ['4 · On rest day (RLH)', rlh], ['5 · On a later flight today', late]], noCall };
   };
 
   const Block = ({ title, rank }) => (
@@ -157,7 +161,7 @@ function CallList({ f, app, idx }) {
     </div>);
 
   return (<div className="calls">
-    <p className="help" style={{ marginTop: 0 }}>Order to call: SBY, then EOS, then RLH, then pilots on a later flight. Pilots on ROFF are never called. Rest and duty-day checks use the rules in Settings, at this flight&apos;s report time. Phone numbers come from the duty sheets loaded in the CCO overview.</p>
+    <p className="help" style={{ marginTop: 0 }}>Order to call: EOS, available, standby, RLH, then pilots on a later flight. In each group, those who respect the rules come first, and the lowest block hours of the month first. Pilots on ROFF are never called. Rest and duty-day checks use the rules in Settings, at this flight&apos;s report time. Phone numbers come from the duty sheets loaded in the CCO overview.</p>
     <Block title="Captains" rank="CP" />
     <Block title="First Officers" rank="FO" />
   </div>);

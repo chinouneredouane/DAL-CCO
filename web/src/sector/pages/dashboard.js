@@ -34,7 +34,7 @@ export default function Dashboard() {
       <Kpi v={cs.length} l="Pilots" s={`${cs.filter(c => c.rank === 'CP').length} Captains · ${cs.filter(c => c.rank === 'FO').length} First Officers`} />
       <Kpi v={EV.alerts.filter(a => a.sev === 'VIOLATION').reduce((s, a) => s.add(a.crewId), new Set()).size} l="Pilots with a violation" s={`of ${cs.length} pilots`} href="/alerts/" />
       <Kpi v={PAIRS.length} l="Flight duties" s={`${tot('sectors')} pilot-sectors`} />
-      <Kpi v={cnt('VIOLATION')} l="Violations" s={`${cnt('AT LIMIT')} at limit · ${cnt('WARNING')} warnings`} alert={cnt('VIOLATION') > 0} href="/alerts/" />
+      <Kpi v={cnt('VIOLATION')} l="Violations" s={cnt('WARNING') ? `${cnt('WARNING')} to check next month` : 'rules not respected'} alert={cnt('VIOLATION') > 0} href="/alerts/" />
       <Kpi v={TRN.length} l="Training events" s={`${SIMS.length} SIM sessions · ${TRN.filter(e => e.cat === 'Flight' && e.role !== 'Trainee').length} check flights`} href="/training/" />
       <Kpi v={pend} l="Swap requests" s="pending approval" href="/swaps/" />
     </div>

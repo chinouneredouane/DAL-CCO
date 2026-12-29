@@ -37,6 +37,7 @@ export const Store = {
     return m[a] || m[keys[keys.length - 1]];
   },
   previous(r) { if (!r) return null; return months()[prevKey(monthKey(r.period.from))] || null; },
+  next(r) { if (!r) return null; const d = new Date(r.period.from + 'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + 1, 1); return months()[monthKey(d.toISOString())] || null; },
   saveRoster(r) { const m = months(); m[monthKey(r.period.from)] = r; set(K.months, m); },
   saveMonths(m) { set(K.months, m); },
   settings() {

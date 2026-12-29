@@ -21,7 +21,7 @@ export const DEFAULTS = {
   reportMin: 75, postMin: 30, dhReportMin: 30,
   restBaseH: 12, restAwayH: 10,
   fdpBaseH: 13, fdpPerSectorMin: 30, fdpFreeSectors: 2, fdpMinH: 9,
-  maxConsecDutyDays: 6,
+  maxConsecDutyDays: 6, restAfterExtended: 2,
   turnMin: 25,            // minimum ground time used when a delay moves the next flight of the aircraft
   dhBeforeStdMin: 45,     // a positioned pilot must land at least this long before STD
   dhConnectMin: 30,       // connection between two positioning flights

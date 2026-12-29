@@ -9,7 +9,6 @@
     dhPostMin: 0,             // release after a positioning arrival
     restBaseH: 12,            // minimum rest at home base
     restAwayH: 10,            // minimum rest away from base
-    warnMarginMin: 30,        // "WARNING" when margin below this
     sbyIsDuty: true,          // standby counts as duty for rest and duty-day checks
     maxConsecDutyDays: 6,     // then 1 RLH; one more day allowed if followed by restAfterExtended RLH
     restAfterExtended: 2,
@@ -57,9 +56,8 @@
       const away = p.endLoc !== S.base;
       const req = (away ? S.restAwayH : S.restBaseH) * HOUR;
       const rest = n.rep - p.off, margin = rest - req;
-      if (margin < S.warnMarginMin * MIN) {
-        const sev = margin < 0 ? 'VIOLATION' : margin === 0 ? 'AT LIMIT' : 'WARNING';
-        push('Min rest', sev, Math.floor((p.off - t0) / DAY),
+      if (margin < 0) {   // a rule that is respected, even just, is not an alert
+        push('Min rest', 'VIOLATION', Math.floor((p.off - t0) / DAY),
           `${fmtHM(rest)} rest ${away ? 'at ' + p.endLoc : 'at base'} (min ${fmtHM(req)})`,
           `${p.label} release ${fmtZ(p.off)} → ${n.label} report ${fmtZ(n.rep)} = ${fmtHM(rest)}`);
       }
@@ -70,8 +68,8 @@
       const s = sectors(d.a);
       const lim = Math.max(S.fdpBaseH * HOUR - Math.max(0, s - S.fdpFreeSectors) * S.fdpPerSectorMin * MIN, S.fdpMinH * HOUR);
       const fdp = t(d.a.end) - d.rep;
-      if (lim - fdp < S.warnMarginMin * MIN)
-        push('Max FDP', fdp > lim ? 'VIOLATION' : 'WARNING', d.a.day, `FDP ${fmtHM(fdp)} for ${s} sectors (max ${fmtHM(lim)})`, `report ${fmtZ(d.rep)} → block-on ${fmtZ(t(d.a.end))}`);
+      if (fdp > lim)
+        push('Max FDP', 'VIOLATION', d.a.day, `FDP ${fmtHM(fdp)} for ${s} sectors (max ${fmtHM(lim)})`, `report ${fmtZ(d.rep)} → block-on ${fmtZ(t(d.a.end))}`);
     }
     // 3. cumulative duty / block (rolling windows inside the period)
     const rolling = (win, valFn) => {
@@ -88,13 +86,16 @@
     for (const [win, maxH, iv, rule] of [[7, S.duty7MaxH, dutyIv, 'Duty 7 days'], [28, S.duty28MaxH, dutyIv, 'Duty 28 days'], [28, S.block28MaxH, blockIv, 'Block 28 days']]) {
       if (win > nDays) continue;
       const b = rolling(win, iv), lim = maxH * HOUR;
-      if (lim - b.v < 60 * MIN) push(rule, b.v > lim ? 'VIOLATION' : 'WARNING', b.d, `${fmtHM(b.v)} in ${win} days from day ${b.d + 1} (max ${maxH}:00)`, 'rolling window inside this roster only');
+      if (b.v > lim) push(rule, 'VIOLATION', b.d, `${fmtHM(b.v)} in ${win} days from day ${b.d + 1} (max ${maxH}:00)`, 'rolling window inside this roster only');
     }
     // 4. consecutive duty days (local calendar days)
     const tz = S.tzOffsetH * HOUR;
     const busy = new Array(nDays).fill(null);
+    const isOff = i => S.offCodes.includes((c.codes[i] || '').split(' ')[0]);
     for (const d of duties) {
-      for (let x = Math.floor((d.rep + tz - t0) / DAY); x <= Math.floor((d.off - 1 + tz - t0) / DAY); x++) if (x >= 0 && x < nDays) busy[x] = busy[x] || d.label;
+      const x0 = Math.floor((d.rep + tz - t0) / DAY);
+      // a release after midnight does not turn a day programmed as RLH into a duty day
+      for (let x = x0; x <= Math.floor((d.off - 1 + tz - t0) / DAY); x++) if (x >= 0 && x < nDays && !(x > x0 && isOff(x))) busy[x] = busy[x] || d.label;
     }
     c.codes.forEach((code, i) => {
       if (busy[i] || !code || code === '/' || code === '>') return;
@@ -110,7 +111,8 @@
       const n = run.length, max = S.maxConsecDutyDays, ext = max + 1, need = S.restAfterExtended || 2;
       if (n >= max) {
         const end = run[n - 1], calc = run.map(i => `${i + 1}:${busy[i]}`).join(' · ');
-        const after = k => end + k < nDays ? (isRest(end + k) ? 'rest' : 'no') : 'unknown';
+        const nx = c.nextCodes, off1 = q => S.offCodes.includes((q || '').split(' ')[0]);
+        const after = k => end + k < nDays ? (isRest(end + k) ? 'rest' : 'no') : nx && nx[end + k - nDays] ? (off1(nx[end + k - nDays]) ? 'rest' : 'no') : 'unknown';
         const say = (sev, msg, fr) => { push('Consecutive duty days', sev, run[0], msg, calc); alerts[alerts.length - 1].fr = fr; };
         if (n > ext) say('VIOLATION', `${n} duty days in a row (max ${ext}, then ${need} RLH)`, `${n} jours de service consécutifs (maximum ${ext}, suivis de ${need} RLH)`);
         else if (n === ext) {
@@ -349,7 +351,9 @@
 
   /* Evaluate a month with the previous month as history (if available).
      Alerts are reported on the current month's days; statistics are for the current month only. */
-  function evaluateWithHistory(cur, prev, settings) {
+  function evaluateWithHistory(cur, prev, settings, next) {
+    // the first days of the next month, when it is loaded, answer "is it followed by RLH?"
+    if (next && t(cur.period.from + 'T00:00:00Z') + cur.period.days * DAY === t(next.period.from + 'T00:00:00Z')) cur = { ...cur, crews: cur.crews.map(c => { const n = next.crews.find(x => x.id === c.id); return n ? { ...c, nextCodes: n.codes.slice(0, 8) } : c; }) };
     const own = evaluate(cur, settings);
     const comb = prev ? combine(prev, cur) : null;
     if (!comb) return { ...own, history: null };

@@ -96,3 +96,27 @@ console.log('sector checks passed');
   assert.equal(parseTQA(rowsOfText('PNC\tTANGO\tCP\tCM\t/\tCM\tUNIFORM\tSBY\tSF2374\tALG'), '–PNC- JOURNEE DU MARDI 5 JANVIER 2027').items[0].rank, 'CA');
   console.log('role checks passed');
 }
+// ---- duty days in a row, alerts and call order
+{
+  const { FTL } = await import('../src/sector/lib/rules.js'); const { dutyRun } = await import('../src/lib/callrules.js');
+  const day = (d, a, b) => ({ kind: 'SBY', day: d, start: new Date(Date.UTC(2027, 0, d + 1, a)).toISOString(), end: new Date(Date.UTC(2027, 0, d + 1, b)).toISOString(), route: [], block: 0, spanDays: [d] });
+  const mk = (duty, rest, tail = []) => { const codes = Array(31).fill('EOS'); codes[14] = 'RLH'; codes[21] = 'RLH'; codes[28] = 'RLH'; codes[7] = codes[7]; const acts = duty.map(d => { codes[d] = 'SBY'; return day(d, 6, 14); }); rest.forEach(d => { codes[d] = 'RLH'; }); return { source: 't', period: { from: '2027-01-01', to: '2027-01-31', days: 31 }, crews: [{ id: '1', name: 'A', rank: 'CP', type: 'B738', codes, acts: [...acts, ...tail] }] }; };
+  const cons = (R, n) => FTL.evaluateWithHistory(R, null, {}, n).alerts.filter(a => a.rule === 'Consecutive duty days'), run = (a, n) => [...Array(n)].map((_, i) => a + i);
+  assert.equal(cons(mk(run(2, 7), [9, 10])).length, 0, '7 days then 2 RLH: no alert');
+  assert.equal(cons(mk(run(2, 7), [9])).length, 1, '7 days then 1 RLH: alert'); assert.equal(cons(mk(run(2, 6), [8])).length, 0); assert.equal(cons(mk(run(2, 8), [10, 11])).length, 1);
+  // the last duty ends after midnight local: the programmed RLH stays a rest day
+  const R = mk(run(2, 7), [9, 10]); R.crews[0].acts[6].end = '2027-01-09T23:30:00Z'; assert.equal(cons(R).length, 0, 'release after midnight');
+  // end of month: answered by the next month
+  const E1 = mk(run(24, 7), []), nx = c => ({ period: { from: '2027-02-01', to: '2027-02-28', days: 28 }, crews: [{ id: '1', codes: c, acts: [] }] });
+  assert.equal(cons(E1)[0].sev, 'WARNING'); assert.equal(cons(E1, nx(['RLH', 'RLH'])).length, 0); assert.equal(cons(E1, nx(['RLH', 'SBY']))[0].sev, 'VIOLATION');
+  // rest exactly at the minimum is respected
+  const L = mk([], []); L.crews[0].codes[2] = L.crews[0].codes[3] = 'SBY'; L.crews[0].acts = [day(2, 6, 20), day(3, 8, 12)]; assert.equal(FTL.evaluate(L, { warnMarginMin: 30 }).alerts.filter(a => a.rule === 'Min rest').length, 0); L.crews[0].acts[1] = day(3, 7, 12); assert.equal(FTL.evaluate(L, {}).alerts.filter(a => a.rule === 'Min rest').length, 1);
+  assert.equal(dutyRun(3, ['duty', 'duty', 'duty', 'rest', 'rest'], S).lvl, 'ok'); assert.equal(dutyRun(4, ['duty', 'duty', 'duty', 'rest'], S).lvl, 'no', 'joins two duty series'); assert.equal(dutyRun(2, ['rest'], S), null);
+  // call order: EOS, available, standby, RLH, and low hours first
+  const d = E.emptyDb(), fl = (dd, b) => ({ kind: 'FLT', flt: '9' + dd, day: dd, start: `2027-01-${String(dd + 1).padStart(2, '0')}T08:00:00Z`, end: `2027-01-${String(dd + 1).padStart(2, '0')}T10:00:00Z`, route: ['ALG', 'ORN', 'ALG'], dh: false, block: b, spanDays: [dd] });
+  const P = (id, code, h) => [id, id + ', X', 'CP', { 9: code, 15: '915' }, [...(code === 'SBY' ? [{ ...day(9, 5, 20) }] : []), fl(15, h)]];
+  d.prog = { B738: prog('B738', [['1', 'OUT, X', 'CP', { 9: '99' }, [fl(9, 100)]], P('RL', 'RLH', 10), P('S2', 'SBY', 900), P('S1', 'SBY', 300), P('AV', 'AVLB', 999), P('E2', 'EOS', 800), P('E1', 'EOS', 200)]) };
+  const x = E.derive(d, S), l = x.all.find(q => q.flt === '99'), C = E.candidates(x, S, d, E.rotFor(x, S, l, '1'), 'CP');
+  assert.deepEqual(C.list.map(q => q.p.id), ['E1', 'E2', 'AV', 'S1', 'S2', 'RL']); assert.equal(C.list[0].hours, 200);
+  console.log('duty days, alerts and call order checks passed');
+}

@@ -17,7 +17,7 @@ Next.js 14, static export: no server, works offline after the first visit, insta
 0. **A purser or PNC is never a pilot.** If any document says cabin crew, the person stays cabin crew until the CCO confirms otherwise.
 1. **Sectors are never mixed.** A pilot is only proposed in his own sector. A pilot whose sector is not confirmed is never proposed. A monthly PDF of another sector is refused.
 2. **Deadheads may use every sector.** Own network first (direct or one connection), then Air Algérie.
-3. **Order of call:** airport standby, standby, EOS, available, later flight, rest day. Each name shows the reasons for and against (rest, flight duty, next duty, position).
+3. **Order of call:** EOS, available, standby, RLH, then a later flight. In each group, those who respect the rules come first, then the lowest flight hours of the month. Each name shows the reasons for and against (rest, flight duty, next duty, position).
 
 ## Pages
 
