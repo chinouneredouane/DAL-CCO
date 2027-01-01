@@ -34,6 +34,7 @@ Next.js 14, static export: no server, works offline after the first visit, insta
 | Weather | METAR and TAF of the day's destinations, worst first, with the forecast at each landing. Also in the side bar of the dashboard |
 | Live map | Aircraft on an open ADS-B map, our flights in the air, Flightradar24 link per aircraft |
 | Positioning | Who ends away from Algiers, how to bring them home, Air Algérie timetable |
+| Planning, New programme | `src/lib/optimize.js`. One sector at a time, shares flights, night stops and standby again from a chosen day (10 days from today by default). Dates, times and ranks never change; training, leave and instruction flights stay. Each change passes the sector rules engine. Result as a PDF for all pilots with the list of changes for AIMS |
 | Planning | Paste or drop a new programme: crews from the right sector, proposal as text or PDF |
 | Daily treatment | Absences (TQA) checked against the duty sheet, changes made in the app, PDF |
 | Update | Daily documents together, then a link to the update of each sector, then the cabin crew programme |

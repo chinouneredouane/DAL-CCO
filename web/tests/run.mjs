@@ -153,3 +153,19 @@ console.log('sector checks passed');
   const legs = [{ key: 'k', flt: '1', route: ['ALG', 'CZL'], arr: 'CZL', eta: h('2027-01-01T03:00') }], n2 = h('2026-12-31T20:00'), wx = { m: {}, t: { DABC: f.raw } }; assert.equal(W.wxAlerts(legs, wx, n2).length, 1); assert.equal(W.destinations(legs, wx, n2)[0].level, 2); assert.equal(W.icao('DAEF'), 'DAEF');
   console.log('weather checks passed');
 }
+// ---- new programme of a sector
+{
+  const { optimize } = await import('../src/lib/optimize.js'), { syn } = await import('./synthetic.mjs'), fix = ['CONG', 'CRM', 'ROFF', 'SIM'];
+  const key = L => L.flatMap(c => c.acts.map(x => c.rank + (x.flt || x.kind) + x.start + x.end)).sort().join();
+  for (const [a, b, type, seed, n] of [[14, 13, 'B738', 7, 6], [8, 8, 'DH8D', 11, 4], [4, 3, 'DH8B', 5, 2]]) {
+    const R = syn(a, b, type, '2027-01-01', 31, seed, n), copy = JSON.stringify(R), r = optimize({ '2027-01': R }, {}, '2027-01-11'), N = r.crews.map(c => c.line); assert.equal(JSON.stringify(R), copy, 'the loaded programme is not modified');
+    assert.ok(r.ok && r.moves > 0); assert.equal(key(R.crews), key(N), 'same flights, same rank');
+    for (const c of R.crews) { const x = r.crews.find(q => q.id === c.id), m = x.line; assert.deepEqual(m.codes.slice(0, 10), c.codes.slice(0, 10)); assert.deepEqual(m.acts.filter(q => q.day < 10), c.acts.filter(q => q.day < 10)); c.codes.forEach((k, d) => { if (fix.includes(k)) assert.equal(m.codes[d], k); }); c.acts.filter(q => q.mark).forEach(q => assert.ok(m.acts.includes(q) || m.acts.some(z => z.mark && z.start === q.start)));
+      assert.ok(x.after.viol.length <= x.before.viol.length); const ds = m.acts.flatMap(q => q.spanDays); assert.equal(new Set(ds).size, ds.length, 'one duty a day'); }
+    for (const k of ['CP', 'FO']) { const p = r.spread('before', k, 'h'), q = r.spread('after', k, 'h'); assert.ok(q.max - q.min <= p.max - p.min); }
+    assert.ok(optimize({ '2027-01': R }, {}, '2027-01-11', { stick: 1 }).changed <= r.changed);
+  }
+  const J = syn(4, 4, 'DH8D'), r = optimize({ '2027-01': J }, {}, '2027-02-05'); assert.equal(r.ok, false); assert.equal(r.why, 'short'); assert.equal(optimize({}, {}, '2027-01-11').why, 'none');
+  const F2 = syn(6, 6, 'DH8D', '2027-02-01', 28, 3, 3), two = optimize({ '2027-01': syn(6, 6, 'DH8D', '2027-01-01', 31, 11, 3), '2027-02': F2 }, {}, '2027-01-25'); assert.ok(two.ok && two.to === '2027-02-28' && two.viol[1] <= two.viol[0]);
+  console.log('new programme checks passed');
+}

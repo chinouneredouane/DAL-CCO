@@ -1,6 +1,7 @@
 'use client';
 /* New flights: paste the programme (or drop its PDF), get a crew from the right sector for each rotation. */
 import { useMemo, useState } from 'react';
+import NewProgramme from '@/components/NewProgramme';
 import { useApp } from '@/components/AppContext';
 import { Card, Sec, Tel, last } from '@/components/ui';
 import { DhOptions } from '@/components/LegPanel';
@@ -28,7 +29,8 @@ export default function Planning() {
   const drop = async f => { if (!f) return; try { const r = await readFile(f); if (r.kind === 'text') { setText(r.text); setRun(r.text); } else toast(r.kind === 'sheet' ? 'This is a duty sheet: load it in Update' : 'This is not a flight programme: load it in Update'); } catch (e) { toast(e.message); } };
   const save = p => update(d => { const id = p.r.key; d.planned[id] = { id, date: p.r.date, sector: p.r.sector, rep: p.r.rep, rel: p.r.rel, legs: p.r.legs, crew: p.seats.filter(s => s.sel).map(s => s.sel.p.id) }; }, `${p.r.flt} added to the programme`);
   return (<>
-    <Card title="Flight programme">
+    <NewProgramme />
+    <Card title="New flights to crew">
       <div className={`paste ${over ? 'over' : ''}`} onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={e => { e.preventDefault(); setOver(false); drop(e.dataTransfer.files[0]); }}><textarea className="inp mono" rows={8} value={text} onChange={e => setText(e.target.value)} placeholder={`Paste the programme here, for example:\n\n${EX}`} spellCheck={false} aria-label="Programme text" /></div>
       <div className="row"><button className="btn pri" onClick={() => { setRun(text); setPick({}); setFix({}); if (!text.trim()) toast('Paste a programme first'); }}>Find crews</button><label className="btn">Open a PDF<input type="file" accept=".pdf,.txt,.docx" hidden onChange={e => { drop(e.target.files[0]); e.target.value = ''; }} /></label><label className="inl">If no aircraft is written:<select className="inp" value={sec} onChange={e => setSec(e.target.value)}><option value="">ask me</option>{SECTORS.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>{text && <button className="btn" onClick={() => { setText(''); setRun(''); }}>Clear</button>}</div>
       <p className="sub">Put the aircraft before its flights (B738, Q400, Q200, ATR). Times are read as UTC, or as local time if the message says HL or heure locale. Without a date, the flights are put on {F.long(date)}.</p>

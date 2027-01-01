@@ -59,6 +59,7 @@ export default function Planning() {
   const txt = () => { const u = URL.createObjectURL(new Blob([brief], { type: 'text/plain' })), a = document.createElement('a'); a.href = u; a.download = `Change_Brief_${SEC}_${(rots[0] && rots[0].date) || 'planning'}.txt`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); };
 
   return (<>
+    <p className="help" style={{ marginTop: 0 }}>To share the duties of this sector again and get the new programme as a PDF, open <a href={`${process.env.NEXT_PUBLIC_BASE_PATH || ''}/planning/#new`}>New programme</a> in the CCO Planning page.</p>
     <Card title="Planning message">
       <p className="help" style={{ marginTop: 0 }}>Paste the message from the Planning Department (telex, email or WhatsApp). The app reads the dates and flights, builds the rotations, checks them and proposes a crew for each one from the roster loaded ({R.period.from} → {R.period.to}).</p>
       <textarea className="inp mono" id="ptext" rows={9} value={text} onChange={e => setText(e.target.value)} placeholder={'Paste here, for example:\n\n' + EXAMPLE.replace('Q  SF', 'SF')} spellCheck={false} autoCapitalize="characters" />

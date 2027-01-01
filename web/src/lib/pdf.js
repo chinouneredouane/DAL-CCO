@@ -63,3 +63,33 @@ export async function crewPdf(D, rows, title, date) {
   save(P, `${title.replace(/\s+/g, '_')}_${date}.pdf`);
 }
 export async function briefPdf(txt, date) { const P = await start("Proposition d'équipages", date ? dfr(date) : '', 'p'); P.y = 32; text(P, txt.split('\n')); save(P, `Proposition_equipages_${date || ''}.pdf`); }
+
+/* New programme of all pilots, one part per sector: the grid, the balance, and the changes to enter in AIMS. res: { sector: result of optimize } */
+export async function programmePdf(res) {
+  const L = SECTORS.filter(s => res[s.id] && res[s.id].ok), DAY = 864e5, two = n => String(n).padStart(2, '0'), WD = ['D', 'L', 'M', 'M', 'J', 'V', 'S'], hm = m => `${Math.floor(m / 60)}:${two(Math.round(m % 60))}`;
+  const d1 = L.map(s => res[s.id].start).sort()[0], d2 = L.map(s => res[s.id].to).sort().pop(), fr = d => d.split('-').reverse().join('/');
+  const P = await start('Proposition de programme - tous les PNT', `Du ${fr(d1)} au ${fr(d2)} - à valider puis à saisir dans AIMS`); let firstPage = true;
+  const cell = (c, d) => {
+    const a = c.acts.filter(x => x.day === d); if (a.length) return a.map(x => x.kind === 'FLT' ? `${x.flt}${x.dh ? ' MEP' : ''}\n${x.route.join('-')}\n${x.start.slice(11, 16)}-${x.end ? x.end.slice(11, 16) : ''}` : `${x.kind}\n${x.start.slice(11, 16)}-${x.end ? x.end.slice(11, 16) : ''}`).join('\n');
+    const k = c.codes[d] || ''; return k === '>' || k === '/' ? '(suite)' : k.split(' ')[0];
+  };
+  for (const s of L) {
+    const r = res[s.id], n = r.N - r.W, parts = Math.ceil(n / 16), size = Math.ceil(n / parts);
+    if (!firstPage) { P.doc.addPage(); P.y = 16; } firstPage = false;
+    for (let p = 0; p < parts; p++) {
+      if (p) { P.doc.addPage(); P.y = 16; }
+      const D = []; for (let d = r.W + p * size; d < Math.min(r.N, r.W + (p + 1) * size); d++) D.push(d); const dt = d => new Date(r.t0 + d * DAY), w = (P.W - 24 - 33) / D.length;
+      head(P, `${s.long || s.name} - ${r.crews.length} pilotes - du ${fr(dt(D[0]).toISOString().slice(0, 10))} au ${fr(dt(D[D.length - 1]).toISOString().slice(0, 10))} (cases jaunes : modifiées)`);
+      for (const rank of ['CP', 'FO']) { const C = r.crews.filter(c => c.rank === rank); if (!C.length) continue;
+        P.doc.autoTable({ startY: P.y, margin: { left: 12, right: 12, top: 14, bottom: 12 }, theme: 'grid', rowPageBreak: 'avoid', head: [[rank === 'CP' ? 'CDB' : 'OPL', ...D.map(d => `${WD[dt(d).getUTCDay()]} ${two(dt(d).getUTCDate())}`)]],
+          body: C.map(c => { const X = new Set(c.diff.map(x => x.d)); return [{ content: tx(`${c.name}\n${c.id} - ${hm(c.after.h)}`), styles: { fontSize: 6, fontStyle: 'bold' } }, ...D.map(d => { const t = cell(c.line, d), off = /^(RLH|OFF|ROFF|CONG|CA|CM|AVLB|EOS)?$/.test(t); return { content: tx(t), styles: { fillColor: X.has(d) ? [255, 236, 170] : off ? [240, 243, 240] : [255, 255, 255], textColor: off ? GREY : INK } }; })]; }),
+          styles: { font: 'helvetica', fontSize: D.length > 12 ? 4.9 : 5.6, cellPadding: .7, halign: 'center', valign: 'middle', textColor: INK, lineColor: [205, 212, 218], lineWidth: .1, overflow: 'linebreak' }, headStyles: { fillColor: G, textColor: 255, fontSize: 6.5, fontStyle: 'bold' }, columnStyles: { 0: { cellWidth: 33, halign: 'left' }, ...Object.fromEntries(D.map((_, i) => [i + 1, { cellWidth: w }])) } });
+        P.y = P.doc.lastAutoTable.finalY + 4; }
+    }
+    P.doc.addPage(); P.y = 16; head(P, `${s.long || s.name} - répartition depuis le ${fr(r.month)} (avant > après)`); const ar = (c, k, f = x => x) => `${f(c.before[k])} > ${f(c.after[k])}`;
+    table(P, ['Matricule', 'Nom', 'Fonction', 'Heures de vol', 'Jours de service', 'Découchers', 'Vendredis et samedis', 'Réserves', 'Jours de repos et congés', 'Jours modifiés', 'Remarque'], r.crews.map(c => [c.id, c.name, RANK_FR[c.rank], ar(c, 'h', hm), ar(c, 'dd'), ar(c, 'n'), ar(c, 'we'), ar(c, 'sb'), ar(c, 'off'), c.diff.length || '-', [c.why ? { 'line training': 'en formation, inchangé', 'on leave': 'en congé, inchangé' }[c.why] || 'aucun vol au programme, inchangé' : '', ...c.after.viol.map(v => `A vérifier : ${({ 'Min rest': 'repos minimum', 'Max FDP': 'TSV maximum', 'Consecutive duty days': 'jours de service consécutifs', 'Friday off': 'vendredi de repos' })[v.rule] || v.rule}`)].filter(Boolean).join('\n')]));
+    P.doc.addPage(); P.y = 16; head(P, `${s.long || s.name} - changements à saisir dans AIMS (${r.changed} jours, ${r.people} pilotes)`);
+    table(P, ['Matricule', 'Nom', 'Date', 'Programme actuel', 'Nouveau programme'], r.crews.flatMap(c => c.diff.map(x => [c.id, c.name, fr(x.date), x.from, x.to])));
+  }
+  save(P, `Nouveau_programme_PNT_${L.length === 1 ? L[0].id + '_' : ''}${d1}_${d2}.pdf`);
+}
